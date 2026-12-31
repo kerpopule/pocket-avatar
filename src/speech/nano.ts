@@ -13,6 +13,7 @@ import { resolveNanoVoice } from './nano/voices.js';
 import { Buffer, drop, keep } from './nano/server.js';
 import { FILES } from './nano/files';
 import VOICES from './voices.json';
+import { cores } from './cores';
 
 const NETS = ['text_encoder', 'text_frames', 'decoder', 'tagger', 'g2p_enc', 'g2p_dec'],
   WORDS = ['words_tokenizer.json', 'words_tagger.json', 'config.json'],
@@ -87,7 +88,7 @@ const unpack = async (b: Uint8Array<ArrayBuffer>) =>
 async function start(first: string) {
   (globalThis as any).ortPages = 8192; // 512 MB at most, see ort.mjs
   ort.env.wasm.wasmPaths = { mjs, wasm: `${runtime('ort')}ort-wasm-simd-threaded.wasm` };
-  ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) : 1;
+  ort.env.wasm.numThreads = cores();
   const got = await files([...NETS.flatMap(n => [`${n}.onnx`, `${n}_data.onnx`]), ...WORDS, ...needs(first)]),
     net: Record<string, ort.InferenceSession> = {};
   for (const n of NETS)

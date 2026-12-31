@@ -5,6 +5,7 @@ import mjs from '../ort/ort-wasm-simd-threaded.mjs?url';
 import { readPieces, toPieces } from './pieces';
 import { runtime as from, asset, maker, told as told_ } from '../assets';
 import { colour, filter, needs, through } from './match';
+import { cores } from './cores';
 
 export type Ask =
   | { hear: Float32Array } // 24 kHz mono; asked of a thread of its own, which is closed again: together with the speaking part it needs more memory than there is
@@ -158,7 +159,7 @@ const mouthState = (): State =>
 function runtime() {
   (globalThis as any).ortPages = 4096; // 256 MB at most, it takes 95: all of it is set aside at once, and a phone has room for few of these, see ort.mjs
   ort.env.wasm.wasmPaths = { mjs, wasm: `${from('ort')}ort-wasm-simd-threaded.wasm` };
-  ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) : 1;
+  ort.env.wasm.numThreads = cores();
 }
 async function start() {
   runtime();

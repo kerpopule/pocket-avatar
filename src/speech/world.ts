@@ -5,6 +5,7 @@ import { asset, storing, told as told_ } from '../assets';
 import { runtime } from '../photo/run';
 import { END, tongueOf } from './tongues';
 import type { Ask, Tell } from './worker';
+import { cores } from './cores';
 
 const FILES: Record<string, [number, string]> = {
   // bytes, SHA-256
@@ -82,6 +83,7 @@ async function start(chip: boolean): Promise<Engine> {
   got = told = 0;
   const ort = await runtime(12288),
     net: Engine['net'] = {};
+  if (!chip) ort.env.wasm.numThreads = cores(); // without a graphics chip the processor makes the voice
   const signs = new Int16Array(
       await new Response(new Blob([await file('signs.bin')]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(),
     ),

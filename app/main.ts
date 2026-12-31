@@ -6,6 +6,8 @@ import { createAudioLipsync, type AudioLipsync } from '../src/lipsync/audio';
 import type { VoiceModel } from '../src/lipsync/follow';
 import type { Ask, Tell } from '../src/speech/worker';
 import * as keep from '../src/keep';
+import * as device from '../src/speech/device';
+import * as tempo from '../src/pace';
 import { colour } from '../src/speech/match';
 import * as own_brain from '../src/brain/brain';
 import { choice as minds } from '../src/brain/choice';
@@ -167,6 +169,8 @@ async function main() {
       }
     })();
   const mouths = (): Mouths | null => {
+    const d = device.heard();
+    if (d) return d.sounds.length ? face.mouth(face.plan(d.sounds), d.now) : null;
     if (!lips || !speaking || alive) return null;
     const { now, phones } = lips.heard();
     return phones.length ? face.mouth(face.plan(signs(phones)), now) : null;
@@ -1397,14 +1401,77 @@ async function main() {
     graphics: 'This browser cannot draw the full face, so the mouth is a simple one. The newest Safari or Chrome can.',
     memory: 'This phone ran short of memory last time, so the mouth is a simple one for now. Reload the page for the full face.',
     data: 'Data saver is on, so the mouth is a simple one.',
-    strict: 'The extra security of this browser holds back the voice and the face.',
-    broken: 'The full face did not start, so the mouth is a simple one. Reload the page to try again.',
+    strict: `The extra security of this browser holds back our voices and the full face, so the computer’s own voice speaks, with a simple mouth.${/Edg\//.test(navigator.userAgent) ? ' To change that, click the lock next to the address, switch off “Enhance security for this site”, then reload.' : ''}`,
+    held: `This browser runs the page about ten times slower than it could, so the computer’s own voice speaks, with a simple mouth.${/Edg\//.test(navigator.userAgent) ? ' That is what the extra security of Edge does: click the lock next to the address, switch off “Enhance security for this site”, then reload.' : ''}`,
+    slow: 'This computer is a little slow for the full face, so the mouth is a simple one.',
+    broken: 'The full face did not start here, so the mouth is a simple one.',
   };
-  /** Says on the page which face is speaking, so that nobody takes the simple mouth for the good one. */
+  let why_: keyof typeof PLAIN | undefined;
+  /** Says on the page which face is speaking, so that nobody takes the simple mouth for the good one. It stays the same while they speak. */
   const how = (why?: keyof typeof PLAIN) => {
-    for (const e of document.querySelectorAll('.how'))
-      e.textContent = `${why ? PLAIN[why] : instead ? 'A simple mouth for now, the full face is still waking up.' : 'Full face.'} Version ${__BUILD__}.${alive?.seen.fps ? ` Drawing ${Math.round(alive.seen.fps)} pictures a second${alive.seen.chip ? ` (${alive.seen.chip}, ${Math.round(alive.seen.each)} ms)` : ''}.` : ''}${stats.rate ? ` Voice ${stats.rate.toFixed(1)} times as fast as speech${stats.gaps ? `, ${stats.gaps} waits` : ''}.` : ''}`;
+    why_ = why;
+    const said = `${why ? PLAIN[why] : instead ? 'A simple mouth for now, the full face is still waking up.' : 'Full face.'} `;
+    for (const e of document.querySelectorAll<HTMLElement>('.how')) {
+      if (e.dataset.said === said) continue;
+      e.dataset.said = said;
+      const b = (textContent: string, onclick: (b: HTMLButtonElement) => void) =>
+        Object.assign(document.createElement('button'), {
+          type: 'button',
+          textContent,
+          onclick: (v: MouseEvent) => onclick(v.currentTarget as HTMLButtonElement),
+        });
+      e.replaceChildren(
+        said,
+        ...(why === 'slow' || why === 'broken' ? [b('Try the full face', () => void full_()), ' '] : []),
+        b('Copy details', async o => {
+          const t = await details();
+          await navigator.clipboard.writeText(t).then(
+            () => (o.textContent = 'Copied'),
+            () => prompt('Details', t),
+          );
+          setTimeout(() => (o.textContent = 'Copy details'), 2500);
+        }),
+      );
+    }
   };
+  /** For somebody who tells us that something is slow: what this device is and how it did. Nothing about them, and it goes nowhere by itself. */
+  async function details() {
+    const g = await (navigator as any).gpu?.requestAdapter().catch(() => null),
+      n = (x: number, d = 1) => (Number.isFinite(x) ? x.toFixed(d) : '-');
+    return [
+      `Pocket Avatar ${__BUILD__}, ${why_ ?? (instead ? 'waking' : 'full')}${slow_ ? ', device voice' : ''}`,
+      navigator.userAgent.replace(/^Mozilla\/5.0 /, ''),
+      `${navigator.hardwareConcurrency} cores${globalThis.crossOriginIsolated ? ' (several used)' : ''}, ${(navigator as any).deviceMemory ?? '?'} GB, speed ${n(tempo.steps(), 2)}`,
+      `chip ${g ? `${g.info?.vendor} ${g.info?.architecture}` : 'none'}, ${n(alive?.seen.fps ?? NaN, 0)} pictures a second, ${n(alive?.seen.each ?? NaN, 0)} ms each`,
+      `voice ${voice} ${n(stats.rate || NaN)}x, first sound ${n(stats.first / 1000)} s, waits ${stats.gaps}`,
+      `page stuck ${n(tempo.stuck.most / 1000)} s at most, ${n(tempo.stuck.all / 1000)} s together`,
+    ].join('\n');
+  }
+  /** The visitor wants the full face although this device is slow. */
+  async function full_() {
+    tempo.note('face', false);
+    tempo.note('full');
+    tempo.note('voice', false); // our voices get another chance too
+    slow_ = tempo.held();
+    voices();
+    good = true;
+    fell = 0;
+    people();
+    how();
+    tell('Starting the full face. The page may stop for a moment…');
+    await wait(0.1);
+    await rouse();
+    if (alive) {
+      face!.stop();
+      loop.pause();
+      tell();
+    }
+  }
+  /** Our voices are made slower than they are heard here: the device's own voice speaks instead. */
+  let slow_ = tempo.held() || tempo.was('voice');
+  let dumb = false; // the device's voice does not speak
+  const mate = () => (slow_ && !dumb && !phone && !isMe(who_) ? device.find(tongue, woman(isOwn(voice) ? 'af_heart' : voice)) : undefined),
+    has = (id: string) => learnt.has(id) || !!mate();
   const asked = import('../src/photo/able')
     .then(m => m.missing(false))
     .then(async no => {
@@ -1416,7 +1483,11 @@ async function main() {
           ? 'memory'
           : (navigator as { connection?: { saveData?: boolean } }).connection?.saveData
             ? 'data'
-            : undefined;
+            : tempo.held()
+              ? 'held'
+              : !phone && (tempo.was('face') || (tempo.weary() && !tempo.was('full')))
+                ? 'slow'
+                : undefined;
       good = !why;
       asked_ = true;
       if (!good) people();
@@ -1444,6 +1515,8 @@ async function main() {
         return rouse();
       }
       good = false;
+      tempo.note('full', false);
+      tempo.note('face');
       how('broken');
       rest();
       tell();
@@ -1579,7 +1652,6 @@ async function main() {
     fell = 0;
   setInterval(() => {
     if (!alive?.gone) {
-      if (alive) how();
       return;
     }
     rest(); // its thread ended by itself: once more, and in a talk nobody listens until it is back
@@ -1587,6 +1659,8 @@ async function main() {
     if (fell > 1 && !isMe(who_)) {
       // the graphics chip gave up twice: not again and again
       good = false;
+      tempo.note('full', false);
+      tempo.note('face');
       how('broken');
       void simple(who_).catch(console.warn);
       return idle();
@@ -1835,6 +1909,7 @@ async function main() {
   const learning = new Map<string, Promise<void>>();
   /** A voice is learnt once, however many wait for it. */
   function learn(id: string) {
+    if (mate()) return Promise.resolve();
     const now = learning.get(id);
     if (now) return now;
     const it = learn_(id).finally(() => {
@@ -2007,7 +2082,9 @@ async function main() {
     noted();
     who.textContent = isOwn(voice)
       ? `It speaks with the voice you added${isPlain(called(voice)) ? '' : `, ${called(voice)}`}.`
-      : `${called(voice)} is speaking.`;
+      : mate()
+        ? 'Your computer’s own voice is speaking.'
+        : `${called(voice)} is speaking.`;
     $('clone').lastElementChild!.textContent = owns.length ? 'Add another voice' : 'Add your own voice';
     $('mixer').hidden = !mixing;
     $('mix').ariaExpanded = String(mixing);
@@ -2349,6 +2426,7 @@ async function main() {
   };
   function quiet() {
     job++;
+    device.hush();
     for (const s of sources) s.stop();
     sources = [];
     lips?.silence();
@@ -2363,7 +2441,7 @@ async function main() {
   /** The voice and the face of whoever is on the screen wake up while somebody is still writing, so that they speak as soon as the button is pressed. */
   function warm() {
     usedAt = performance.now();
-    if (ear || asking || (isMe(who_) && weak) || (learnt.has(voice) && alive && !alive.gone)) return warming ?? Promise.resolve();
+    if (ear || asking || (isMe(who_) && weak) || (has(voice) && ((alive && !alive.gone) || !good))) return warming ?? Promise.resolve();
     return (warming ??= (async () => {
       await asked;
       const heard = learn(voice);
@@ -2398,7 +2476,8 @@ async function main() {
     if (sampling) quiet();
     if (!line) return text.focus();
     if (isMe(who_) && weak) return void film(line);
-    if (typeof WebAssembly === 'undefined') return tell(STRICT);
+    if (isMe(who_) && tempo.held()) return tell(PLAIN.held);
+    if (typeof WebAssembly === 'undefined' && !mate()) return tell(STRICT);
     speak.textContent = 'Stop';
     made.pause();
     made.hidden = true;
@@ -2454,11 +2533,15 @@ async function main() {
     }
   }
   /** Speaks these pieces, each as soon as it is there. */
-  async function voiced(pieces: AsyncIterable<string>, began_?: () => void) {
+  async function voiced(pieces: AsyncIterable<string>, began_?: () => void): Promise<void> {
     speaking = true;
     const id = ++job,
       asked = performance.now();
-    const c = out();
+    if (mate()) return spoken(pieces, id, began_);
+    const c = out(),
+      words: string[] = [];
+    let late = false,
+      all_ = false;
     await createLips();
     await learn(voice);
     if (id !== job) return;
@@ -2475,7 +2558,18 @@ async function main() {
       pace = 2;
     await new Promise<void>((ok, no) => {
       const gone = setInterval(() => {
-          if (id !== job) end();
+          if (id !== job) return end();
+          // no sound yet, and far slower than it would be heard: the device's own voice takes over
+          const time = (performance.now() - began) / 1000;
+          if (started || !began || time < 6 || made > time * 0.4 || dumb || phone || isMe(who_) || !device.find(tongue, true)) return;
+          late = true;
+          speech?.terminate(); // it would go on with the whole sentence
+          speech = undefined;
+          learnt.clear();
+          tempo.note('voice');
+          slow_ = true;
+          voices();
+          end();
         }, 100),
         end = () => {
           clearInterval(gone);
@@ -2597,15 +2691,74 @@ async function main() {
         for await (const piece of pieces) {
           if (id !== job) return;
           began ||= performance.now();
+          words.push(piece);
+          if (late) continue;
           due += piece.length / 15;
           ask({ say: piece, voice, job: id, more: true });
         }
-        if (id === job) ask({ say: '', voice, job: id });
+        all_ = true;
+        if (id === job && !late) ask({ say: '', voice, job: id });
       })().catch(e => {
         clearInterval(gone);
         no(e as Error);
       });
     });
+    if (late && id === job)
+      return spoken(
+        (async function* () {
+          for (let i = 0; ; i++) {
+            while (i >= words.length && !all_ && id === job) await wait(0.05);
+            if (i >= words.length) return;
+            yield words[i];
+          }
+        })(),
+        id,
+        began_,
+      );
+    if (id === job) quiet();
+  }
+  /** The same with the voice of this device and the simple mouth. */
+  async function spoken(pieces: AsyncIterable<string>, id: number, began_?: () => void): Promise<void> {
+    if (alive) {
+      good = false; // the full face follows a sound, and this voice gives none
+      how('slow');
+      rest();
+      await simple(who_).catch(console.warn);
+      people();
+      filmed();
+    }
+    if (canvas.style.opacity !== '1' && PEOPLE[who_]) await simple(who_).catch(console.warn);
+    const asked = performance.now();
+    let first = true;
+    const all = pieces[Symbol.asyncIterator]();
+    for (let n; !(n = await all.next()).done;) {
+      const piece = n.value,
+        v = mate();
+      if (id !== job || !v) break;
+      if (!piece.trim()) continue;
+      try {
+        await device.speak(piece, v, () => {
+          if (id === job && first) {
+            first = false;
+            stats.first = performance.now() - asked;
+            tell();
+            began_?.();
+          }
+        });
+      } catch (e) {
+        if (!first || id !== job) throw e;
+        console.warn('device voice', e); // then ours after all, however long it takes
+        dumb = true;
+        tell('One moment, this computer needs a while for the voice…');
+        return voiced(
+          (async function* () {
+            yield piece;
+            for (let n; !(n = await all.next()).done;) yield n.value;
+          })(),
+          began_,
+        );
+      }
+    }
     if (id === job) quiet();
   }
 
@@ -2638,18 +2791,15 @@ async function main() {
   };
   const local = () => mind.local; // thinking on this device
   const ready = () =>
-    parts_.ears === 1 && learnt.has(voice) && (!local() || parts_.brain === 1) && (isMe(who_) || good ? !!alive && !alive.gone : true);
+    parts_.ears === 1 && has(voice) && (!local() || parts_.brain === 1) && (isMe(who_) || good ? !!alive && !alive.gone : true);
   function idle() {
     if (!ear || speaking || thinking) return;
     skip.disabled = true;
     if (ready()) show(echo ? 'Your turn. I am listening.' : 'I am listening…');
-    else if (parts_.ears === 1 && learnt.has(voice) && local() && parts_.brain < 1) show('Waking up its brain on this device…', true);
-    else if (parts_.ears === 1 && learnt.has(voice)) show(isMe(who_) ? 'Waking up your photo…' : `Waking up ${PEOPLE[who_].name}…`, true);
+    else if (parts_.ears === 1 && has(voice) && local() && parts_.brain < 1) show('Waking up its brain on this device…', true);
+    else if (parts_.ears === 1 && has(voice)) show(isMe(who_) ? 'Waking up your photo…' : `Waking up ${PEOPLE[who_].name}…`, true);
     else
-      show(
-        `Getting ready, only the first time… ${Math.round(100 * (parts_.ears * 0.65 + (learnt.has(voice) ? 1 : parts_.voice) * 0.35))}%`,
-        true,
-      );
+      show(`Getting ready, only the first time… ${Math.round(100 * (parts_.ears * 0.65 + (has(voice) ? 1 : parts_.voice) * 0.35))}%`, true);
   }
   let tired = 0; // the brain sleeps in when nobody talks for a while
   function hangUp(why?: string, again = 'Try again') {
@@ -2784,7 +2934,7 @@ async function main() {
       // A phone gets one thing after the other: starting them all at once takes more memory than it gives.
       if (phone) {
         idle();
-        while (mine === visit && !(parts_.ears === 1 && learnt.has(voice))) await wait(0.2);
+        while (mine === visit && !(parts_.ears === 1 && has(voice))) await wait(0.2);
         if (mine !== visit) return;
       }
       const k = local();
@@ -3409,7 +3559,7 @@ async function main() {
       }); // so that it is there when they are to speak
     if (isOwn(id)) return void introduce(isPlain(called(id)) ? 'Hello! This is my own voice.' : `Hello! This is ${called(id)} speaking.`);
     if (id.includes('+') || id.includes(':')) return void introduce(hello(id)); // a mix and the other languages are made on the spot
-    if (typeof WebAssembly === 'undefined') return tell(STRICT);
+    if (typeof WebAssembly === 'undefined' && !mate()) return tell(STRICT);
     const mine = ++job;
     speaking = sampling = true;
     try {
@@ -3685,6 +3835,7 @@ async function main() {
   });
   Object.assign(window, {
     avatar: {
+      details,
       say,
       ask: asks,
       get talk() {

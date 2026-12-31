@@ -1705,3 +1705,15 @@ body:has(.show.cutting) #news::before {
     rotate: 360deg;
   }
 }
+
+.how button {
+  padding: 0;
+  margin: 0 8px 0 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}

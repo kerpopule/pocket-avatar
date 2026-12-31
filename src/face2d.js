@@ -209,9 +209,15 @@ if(e.x>3.&&e.y>3.){vec3 m=vec3(0.);for(int i=0;i<4;i++)m+=c[i].z*at(c[i].xy+r);v
     if (much > 1e-3) add(w, open / much, much);
     return w;
   }
+  // Bringing a picture of the film to the graphics chip can take 10 ms, much more on an old computer, and the page waits meanwhile. So only new pictures are
+  // brought there, and no more of them than fit into a third of the time; the lips move between them.
   let on = false,
     look = () => null,
-    drawn = 0;
+    drawn = 0,
+    last = -1,
+    free = 0,
+    cost = 0,
+    put_ = '';
   function frame() {
     if (!on) return;
     requestAnimationFrame(frame);
@@ -228,11 +234,22 @@ if(e.x>3.&&e.y>3.){vec3 m=vec3(0.);for(int i=0;i<4;i++)m+=c[i].z*at(c[i].xy+r);v
     let s = 0;
     for (let k = 0; k < 4; k++) s += u[k * 4 + 2];
     for (let k = 0; k < 4; k++) u[k * 4 + 2] /= s || 1;
-    try {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, video);
-    } catch {
-      return;
+    const now = performance.now(),
+      fresh = video.currentTime !== last && now >= free,
+      lips = u.map(x => Math.round(x * 100)).join();
+    if (!fresh && lips === put_ && drawn) return;
+    if (fresh) {
+      try {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, video);
+      } catch {
+        return;
+      }
+      last = video.currentTime;
+      const t = performance.now();
+      cost += (t - now - cost) * 0.3;
+      free = t + Math.min(500, cost * 2);
     }
+    put_ = lips;
     gl.uniform4fv(uni, u);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (!drawn++) canvas.classList.add('on');
@@ -242,6 +259,8 @@ if(e.x>3.&&e.y>3.){vec3 m=vec3(0.);for(int i=0;i<4;i++)m+=c[i].z*at(c[i].xy+r);v
     mouth,
     box(x, y) {
       gl.uniform2f(ub, x, y);
+      last = -1;
+      put_ = '';
     },
     start(f) {
       look = f;

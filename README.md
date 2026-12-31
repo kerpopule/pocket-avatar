@@ -217,6 +217,10 @@ A browser with WebGPU and 16 bit numbers: Chrome and Edge 121 or newer, Safari 2
 
 What it cannot do well yet: a few very fine hairs get lost when the background is taken away, hands do not gesture, very wide laughs do not close the lips all the way, long beards are a little soft, and it does not turn the head far. A copied voice speaks English only, and without a graphics chip the other languages need a few seconds before they begin.
 
+### Slow computers
+
+The app finds out how fast a browser really is. Where the full face would only hold up the page, a simple mouth speaks, and where our voices are made slower than they are heard, the computer's own voice takes over. The usual reason is the extra security of Edge, which runs WebAssembly more than ten times slower: click the lock next to the address, switch off "Enhance security for this site", then reload.
+
 ## Please be decent
 
 Use photos and voices of yourself, or of people who said yes. Do not make anyone appear to say what they did not say. The words "Made with AI" are on by default for that reason.
