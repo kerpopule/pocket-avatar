@@ -685,7 +685,9 @@ async function main() {
     how();
   }
   /** Where the full face cannot run: a simple mouth over a film. */
+  let other = () => {}; // somebody else was tapped before this film was there: whoever waits for it goes on
   async function simple(id: string) {
+    other();
     const p = PEOPLE[id];
     quietly.hidden = true;
     quietly.pause();
@@ -695,6 +697,7 @@ async function main() {
     if (!p.box) return void pick('mara');
     face!.box(...p.box);
     await new Promise<void>((ok, no) => {
+      other = ok;
       loop.onloadeddata = () => ok();
       loop.onerror = () => no(new Error('video'));
       void loop.play().catch(() => {});
