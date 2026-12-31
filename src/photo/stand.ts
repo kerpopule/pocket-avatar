@@ -5,6 +5,8 @@ import type { Alone } from './alone';
 /** Where the joints are in the photo (Google's pose finder, 33 points): x, y in pixels and how surely it is seen. */
 export type Joints = Float32Array;
 type P = [number, number];
+/** How the head is held at this moment, against the photo: tilted (radians, clockwise) and moved (pixels of the photo). */
+export type Held = { turn: number; x: number; y: number };
 /** A bone: from where to where, how thick, and what it does to a spot. */
 type Bone = { a: P; b: P; r: number; m: Float32Array };
 const mid = (a: P, b: P): P => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2],
@@ -55,14 +57,8 @@ export class Stand {
   private to: Float32Array<ArrayBuffer>;
   private weights: Float32Array;
   private bones: Bone[] = [];
-  private set!: (t: number, dt: number) => void;
-  constructor(
-    { rgba, w, h }: Alone,
-    joints: Joints | undefined,
-    [x0, y0, bw, bh]: number[],
-    side: number,
-    face: P,
-  ) {
+  private set!: (t: number, dt: number, held?: Held) => void;
+  constructor({ rgba, w, h, lower = 0 }: Alone, joints: Joints | undefined, [x0, y0, bw, bh]: number[], side: number, face: P) {
     const step = Math.max(6, side / 22),
       nx = Math.ceil(bw / step),
       ny = Math.ceil(bh / step),
@@ -91,7 +87,8 @@ export class Stand {
     // the head turns out of its own outline, so there is some empty net around it
     const neck = Math.min(ny, Math.ceil(((face[1] + 0.55 * side - y0) * ny) / bh));
     const near = (i: number, j: number) => {
-      for (let y = Math.max(0, j - 3); y <= Math.min(ny - 1, j + 3); y++) for (let x = Math.max(0, i - 3); x <= Math.min(nx - 1, i + 3); x++) if (full[y * nx + x]) return true;
+      for (let y = Math.max(0, j - 3); y <= Math.min(ny - 1, j + 3); y++)
+        for (let x = Math.max(0, i - 3); x <= Math.min(nx - 1, i + 3); x++) if (full[y * nx + x]) return true;
       return false;
     };
     for (let j = 0; j < ny; j++)
@@ -106,7 +103,7 @@ export class Stand {
     this.rest = Float32Array.from(rest);
     this.to = this.rest.slice();
     this.faces = Uint32Array.from(faces);
-    this.build(joints, side, face, y0 + bh);
+    this.build(joints, side, face, y0 + bh, lower);
     const n = rest.length / 2,
       B = this.bones.length;
     this.weights = new Float32Array(n * B);
@@ -131,7 +128,7 @@ export class Stand {
     this.bones.push({ a, b, r, m });
     return m;
   }
-  private build(j: Joints | undefined, side: number, face: P, floor: number) {
+  private build(j: Joints | undefined, side: number, face: P, floor: number, lower: number) {
     const p = (i: number): P => [j![3 * i], j![3 * i + 1]],
       sure = (...l: number[]) => !!j && l.every(i => j[3 * i + 2] > 0.6),
       trunk = sure(11, 12) && Math.abs(p(11)[0] - p(12)[0]) > 0.25 * side,
@@ -145,10 +142,21 @@ export class Stand {
       H = mid(hl, hr),
       // on their feet: knees and ankles well below the hips, one under the other. Who sits keeps the legs still.
       tall = far(C, H),
-      legs = hips && sure(25, 26, 27, 28) && p(25)[1] > H[1] + 0.5 * tall && p(26)[1] > H[1] + 0.5 * tall && p(27)[1] > p(25)[1] + 0.4 * tall && p(28)[1] > p(26)[1] + 0.4 * tall && p(27)[1] < floor,
+      legs =
+        hips &&
+        sure(25, 26, 27, 28) &&
+        p(25)[1] > H[1] + 0.5 * tall &&
+        p(26)[1] > H[1] + 0.5 * tall &&
+        p(27)[1] > p(25)[1] + 0.4 * tall &&
+        p(28)[1] > p(26)[1] + 0.4 * tall &&
+        p(27)[1] < floor,
       seat = hips && !legs && sure(25, 26) && p(25)[1] < floor && p(25)[1] < H[1] + 0.5 * tall,
       head = this.bone([face[0], face[1] - 0.25 * side], [face[0], face[1] + 0.28 * side], 0.36 * side),
-      chest = this.bone(mid(C, [face[0], face[1] + 0.45 * side]), mid(C, H), 0.42 * wide),
+      // the neck: from between the shoulders to just below the chin. It bends half as far as the head, so that nothing breaks off anywhere.
+      J: P = [face[0], Math.min(face[1] + 0.34 * side, C[1] - 0.08 * side)],
+      neck = this.bone([face[0] + 0.4 * (C[0] - face[0]), J[1] + 0.4 * (C[1] - J[1])], [C[0], C[1] - 0.4 * (C[1] - J[1])], 0.2 * side),
+      long_ = Math.max(far(J, C), 0.2 * side),
+      chest = this.bone([C[0], C[1] + 0.12 * side], mid(C, H), 0.42 * wide),
       hip = this.bone([H[0], H[1] - 0.12 * tall], H, 0.42 * wide),
       limb = 0.17 * wide;
     type Arm = { s: P; e: P; w: P; f: P; up: Float32Array; low: Float32Array; out: number; free: number; a: Spring; b: Spring };
@@ -164,7 +172,18 @@ export class Stand {
           W: P = sure(w) ? p(w) : [E[0], E[1] + 0.8 * far(A, E)],
           F: P = sure(w, f) ? p(f) : [W[0] + 0.3 * (W[0] - E[0]), W[1] + 0.3 * (W[1] - E[1])],
           hangs = W[1] > E[1] + 0.3 * far(E, W) && (W[0] - (out > 0 ? hl : hr)[0]) * Math.sign(sl[0] - sr[0]) * out > -0.05 * wide; // hands in front of the body, on the hips or in pockets stay where they are
-        arms.push({ s: A, e: E, w: W, f: F, up: this.bone(A, E, limb), low: this.bone(E, F, limb * 0.9), out: out * Math.sign(sl[0] - sr[0]), free: hangs ? 1 : 0.15, a: new Spring(26, 4.2), b: new Spring(34, 4.6) });
+        arms.push({
+          s: A,
+          e: E,
+          w: W,
+          f: F,
+          up: this.bone(A, E, limb),
+          low: this.bone(E, F, limb * 0.9),
+          out: out * Math.sign(sl[0] - sr[0]),
+          free: hangs ? 1 : 0.15,
+          a: new Spring(26, 4.2),
+          b: new Spring(34, 4.6),
+        });
       }
     type Leg = { h: P; k: P; a: P; up: Float32Array; low: Float32Array; out: number };
     const legs_: Leg[] = [];
@@ -173,7 +192,14 @@ export class Stand {
         [23, 25, 27, 31, 1],
         [24, 26, 28, 32, -1],
       ]) {
-        legs_.push({ h: p(h), k: p(k), a: p(a), up: this.bone(p(h), p(k), limb * 1.5), low: this.bone(p(k), p(a), limb * 1.2), out: out * Math.sign(hl[0] - hr[0]) });
+        legs_.push({
+          h: p(h),
+          k: p(k),
+          a: p(a),
+          up: this.bone(p(h), p(k), limb * 1.5),
+          low: this.bone(p(k), p(a), limb * 1.2),
+          out: out * Math.sign(hl[0] - hr[0]),
+        });
         this.bone(p(a), sure(toe) ? p(toe) : [p(a)[0], p(a)[1] + 0.2 * wide], limb * 1.25);
       }
     else if (seat) {
@@ -188,7 +214,8 @@ export class Stand {
       next = 0;
     const lean = new Spring(9, 5.5),
       small = legs ? 1 : seat ? 0 : 0.45;
-    this.set = (t, dt) => {
+    const follow = new Spring(30, 9);
+    this.set = (t, dt, held) => {
       if (t > next) {
         from = from + (to - from) * ease((t - at) / long);
         const other = Math.random() < 0.7;
@@ -197,25 +224,34 @@ export class Stand {
         long = 1.5 + 1.3 * Math.random();
         next = t + long + 1.5 + 5 * Math.random();
       }
+      // the shoulders go along with the head a little, and a little later
+      const own = held ? Math.max(-0.14, Math.min(0.14, 0.5 * held.turn + (0.5 * held.x) / long_)) : 0,
+        go = follow.to(0.12 * own, dt);
       const weight = from + (to - from) * ease((t - at) / long),
-        drift = 0.10 * Math.sin(t * 0.61) + 0.07 * Math.sin(t * 1.13 + 1),
+        drift = 0.1 * Math.sin(t * 0.61) + 0.07 * Math.sin(t * 1.13 + 1),
         s = (weight + drift) * small,
         air = 0.5 - 0.5 * Math.cos(t * 1.45),
         late = lean.to(s, dt),
         tilt = 0.034 * s, // the hip over the standing leg is the higher one
         H2: P = [H[0] + 0.085 * wide * s, H[1] + 0.012 * wide * Math.abs(s)],
-        bow = (-0.05 * wide * s + 0.02 * wide * late) / tall, // the chest comes back over the feet
+        bow = (-0.05 * wide * s + 0.02 * wide * late) / tall + go, // the chest comes back over the feet
         C2 = turned(C, H, bow, H2);
       C2[1] -= 0.013 * wide * air;
       const back = -0.026 * late + 0.004 * Math.sin(t * 0.47);
       rigid(hip, H, -tilt, H2);
-      rigid(chest, C, -back, C2);
+      rigid(chest, C, go - back, C2);
       // breathing in makes the chest wider
       const w = 1 + 0.009 * air;
       chest[0] *= w;
       chest[1] *= w;
       chest[4] = chest[4] * w + C2[0] * (1 - w);
-      rigid(head, C, -back * 0.35 + 0.006 * Math.sin(t * 0.71 + 2), C2);
+      const up = -back * 0.35 + 0.006 * Math.sin(t * 0.71 + 2) + (held?.turn ?? 0),
+        bend = -back * 0.7 + own,
+        J2 = turned(J, C, bend, C2);
+      const down = (held?.y ?? 0) + lower;
+      J2[1] += down;
+      rigid(neck, C, bend, [C2[0], C2[1] + 0.5 * down]);
+      rigid(head, J, up, J2);
       for (const l of legs_) {
         const h2 = turned(l.h, H, -tilt, H2),
           load = Math.max(0, -s * l.out), // the leg without weight bends a little
@@ -238,10 +274,10 @@ export class Stand {
   }
   private was = 0;
   /** Where every spot of the net is at this moment (seconds). */
-  at(t: number) {
+  at(t: number, held?: Held) {
     const dt = Math.min(0.05, Math.max(0, t - this.was));
     this.was = t;
-    this.set(t, dt);
+    this.set(t, dt, held);
     const B = this.bones.length,
       { rest, to, weights } = this;
     for (let i = 0, k = 0; i < rest.length; i += 2) {

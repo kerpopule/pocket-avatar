@@ -3,7 +3,11 @@
 // The colour: at a loose hair the camera saw hair and room together. The two are told apart from coarse to fine, as in "Fast Multi-Level
 // Foreground Estimation" (Germer, Uelwer, Conrad, Harmeling, 2020): both colours change slowly where the share does not change.
 /** rgba, w x h: the person's own colours, everywhere, and how much of the spot is theirs as A. */
-export type Alone = { rgba: Uint8Array<ArrayBuffer>; w: number; h: number; joints?: Float32Array };
+/**
+ * lower: the head is put that many pixels lower, for a neck that is too long in the picture.
+ * chin: where the picture of the head ends below the mouth, in heights of that picture, for a chin that is higher than most (0.13).
+ */
+export type Alone = { rgba: Uint8Array<ArrayBuffer>; w: number; h: number; joints?: Float32Array; lower?: number; chin?: number };
 
 /** Another size, by means over the spots it covers, or between them. n values a spot. */
 export function sized(x: ArrayLike<number>, w: number, h: number, W: number, H: number, n = 1, step = n) {

@@ -2,6 +2,9 @@
 import { asset } from './assets';
 import { opened } from './keep';
 
+/** Another name whenever the files change under the same address. */
+const KEPT = 'avatar-bodies-2';
+
 /** Fails with 'body' if it is not here and cannot be loaded. */
 export async function bodyFor(id: string) {
   const at = asset(`people/${id}-whole.bin`),
@@ -11,7 +14,8 @@ export async function bodyFor(id: string) {
       return r.blob();
     };
   try {
-    const box = await self.caches?.open('avatar-bodies').catch(() => undefined),
+    void self.caches?.delete('avatar-bodies').catch(() => {}); // from before 1.5.1: some necks were wrong
+    const box = await self.caches?.open(KEPT).catch(() => undefined),
       had = await box?.match(at),
       [shot, pack] = await Promise.all([good(asset(`people/${id}-whole.jpg`)), had ? had.blob() : good(at)]),
       made = await opened(pack);

@@ -12,8 +12,13 @@ export type Pack = {
 /** What the reader said about a picture just now: its maps, and the two photos (1024 x 1024 RGBA) everything is bent from. */
 import type { Plate } from './plate';
 import type { Alone } from './alone';
-import { Stand } from './stand';
-export type Told = { maps: Record<string, Float32Array>; photos: [Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>]; plate?: Plate; body?: Alone };
+import { Stand, type Held } from './stand';
+export type Told = {
+  maps: Record<string, Float32Array>;
+  photos: [Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>];
+  plate?: Plate;
+  body?: Alone;
+};
 /** The eight expressions a new picture is drawn with once. */
 export const looks = (net: Pack) => new Float32Array(net.bin.slice(net.tensors.looks.at, net.tensors.looks.at + 8 * 63 * 4));
 /** Twice as large, 512 to 1024 (bicubic, as in PyTorch). x: three planes, 0 to 1. */
@@ -65,10 +70,24 @@ const MOUTH = { w: 80, h: 56, S: 8, P: 64, Q: 128 },
 
 /** How much of somebody without a background is shown: only the head, head and shoulders, down to the hips, or all there is in the photo. */
 export type Show = 'head' | 'bust' | 'half' | 'whole';
-type View = { at: string; big: string; roi: number[]; box: number[]; photo: number[]; side: number; body: boolean; cut: { left: number; right: number; bottom: number } };
+type View = {
+  chin?: number;
+  back: string[];
+  at: string;
+  big: string;
+  roi: number[];
+  box: number[];
+  photo: number[];
+  side: number;
+  body: boolean;
+  cut: { left: number; right: number; bottom: number };
+};
 /** The person alone (see alone.ts), coming together out of nothing. The head moves; the body stands as in stand.ts. */
-const CLEAR = ({ at, big, roi: [x0, y0, w, h], box: [vx, vy, vw, vh], photo: [pw, ph], side, body, cut }: View) => `
-@group(0) @binding(14) var<uniform> there: vec4f;
+const CLEAR = ({ chin = 0.13, back, at, big, roi: [x0, y0, w, h], box: [vx, vy, vw, vh], photo: [pw, ph], side, body, cut }: View) => `
+struct Now { x: f32, y: f32, z: f32, w: f32, turn: vec4f, to: vec4f }
+@group(0) @binding(14) var<uniform> there: Now;
+/** Where in the picture of the head a spot of the head at rest is now. */
+fn still(q: vec2f) -> vec2f { let d = q * 2.0 - 1.0 - there.turn.zw; return (there.to.xy + vec2f(there.turn.x * d.x - there.turn.y * d.y, there.turn.y * d.x + there.turn.x * d.y)) * 0.5 + 0.5; }
 fn hash(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 fn cloud(p: vec2f) -> f32 { let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2f(1, 0)), u.x), mix(hash(i + vec2f(0, 1)), hash(i + vec2f(1, 1)), u.x), u.y); }
 fn theirs(p: vec2f, right: f32) -> vec4f { let q = clamp(p * 0.5 + 0.5, vec2f(0.5 / 1024.0), vec2f(1.0 - 1.0 / 1024.0)); let c = textureSampleLevel(photo, line, vec2f((q.x + right) * 0.5, q.y), 0.0); return vec4f(c.rgb * c.a, c.a); }
@@ -92,10 +111,23 @@ ${
   let fine = full / ${side.toFixed(1)}; let slant = vec2f(0.8 * fine.x - 0.6 * fine.y, 0.6 * fine.x + 0.8 * fine.y); let grain = cloud(slant * 210.0) * 0.45 + cloud(slant.yx * 74.0 + 3.0) * 0.35 + cloud(fine * 19.0) * 0.2; let when = clamp((${body ? '1.0' : '0.86'} - r0.y) / ${body ? '0.95' : '0.78'}, 0.0, 1.0) * 0.70 + grain * 0.12;
   let much_ = smoothstep(when, when + 0.18, there.x); if (much_ <= 0.0) { return vec4f(0); } let far = 1.0 - much_; let front = much_ * far * 4.0;
   full += vec2f(cloud(fine * 22.0 + there.y) - 0.5, 0.35 * far) * far * ${(0.05 * side).toFixed(1)};
-  let under = textureSampleLevel(base, line, full / vec2f(${pw}, ${ph}), 0.0)${body ? '' : ' * 0.0'};
   let r = full - vec2f(${x0}, ${y0}); let u = r / vec2f(${w}, ${h}); let inside = all(u > vec2f(0)) && all(u < vec2f(1));
   var k = textureSampleLevel(soft, line, u, 0.0).r; if (!inside) { k = 0.0; }
-  var p = vec4f(under.rgb * under.a, under.a); if (k > 0.0) { p = mix(p, head((${at} + 0.5) / 512.0), k); }
+  let spot_ = (${at} + 0.5) / 512.0;
+  ${
+    body
+      ? `// The picture of the head ends just below the jaw, in a curve. From there on the body's own picture goes along with what the head does, less and less:
+  // at the seam both show the same, so a neck, its outline and long hair go through.
+  let aside = spot_.x - there.z; let below = spot_.y - there.w + min(4.0 * aside * aside, 0.1);
+  if (inside) {
+    let q = still(spot_); let edge = smoothstep(vec2f(0.0), vec2f(0.03), min(u + vec2f(0.0, ${y0 < 3 ? '1.0' : '0.0'}), 1.0 - u)); let e = (textureSampleLevel(place, line, q, 0.0).xy + (q - spot_) * 2.0) * 256.0 * edge.x * edge.y * (1.0 - smoothstep(${(chin + 0.04).toFixed(4)}, ${(chin + 0.29).toFixed(4)}, below));
+    full += vec2f(${back[0]} * e.x + ${back[1]} * e.y, ${back[2]} * e.x + ${back[3]} * e.y);
+  }
+  k *= 1.0 - smoothstep(${chin.toFixed(4)}, ${(chin + 0.04).toFixed(4)}, below);
+  let under = textureSampleLevel(base, line, full / vec2f(${pw}, ${ph}), 0.0);`
+      : 'let under = vec4f(0);'
+  }
+  var p = vec4f(under.rgb * under.a, under.a); if (k > 0.0) { p = mix(p, head(still(spot_)), k); }
   p *= much_ * ${
     body
       ? `${cut.bottom ? `(1.0 - smoothstep(${(1 - cut.bottom).toFixed(4)}, 1.0, r0.y))` : '1.0'} * smoothstep(0.0, ${Math.max(1e-4, cut.left).toFixed(4)}, r0.x) * smoothstep(0.0, ${Math.max(1e-4, cut.right).toFixed(4)}, 1.0 - r0.x)`
@@ -168,12 +200,17 @@ function seen({ rgba, w, h, joints: j }: Alone, show: Show, roi: number[], side:
     box: [x0, y0, x1 - x0, y1 - y0],
     body: true,
     // who is shown down to the lower edge of a picture ends there, sharp; the canvas is laid a little below that edge
-    cut: { bottom: more && show === 'whole' ? Math.min(0.3, (0.22 * side) / (y1 - y0)) : 0, left: left < 3 ? (0.26 * side) / (x1 - x0) : 0, right: right > w - 4 ? (0.26 * side) / (x1 - x0) : 0 },
+    cut: {
+      bottom: more && show === 'whole' ? Math.min(0.3, (0.22 * side) / (y1 - y0)) : 0,
+      left: left < 3 ? (0.26 * side) / (x1 - x0) : 0,
+      right: right > w - 4 ? (0.26 * side) / (x1 - x0) : 0,
+    },
   };
 }
 
 /** How wide the face picture is in the photo: the makers' table is a straight one, two of its spots say it. */
-const wide = ({ roi: [x0, x1], map1 }: Maps) => (512 / Math.hypot(map1[2 * (x1 - x0 - 1)] - map1[0], map1[2 * (x1 - x0 - 1) + 1] - map1[1])) * (x1 - x0 - 1);
+const wide = ({ roi: [x0, x1], map1 }: Maps) =>
+  (512 / Math.hypot(map1[2 * (x1 - x0 - 1)] - map1[0], map1[2 * (x1 - x0 - 1) + 1] - map1[1])) * (x1 - x0 - 1);
 /** Which part of the photo the canvas shows, and how many pixels it has. */
 export function framed(body: Alone, show: Show, maps: Maps) {
   const side = wide(maps),
@@ -919,7 +956,12 @@ ${eights}
     size = 0,
     clear?: { body: Alone; show: Show },
   ) {
-    const { roi: [x0, x1, y0, y1], mask, map1, map2 } = maps,
+    const {
+        roi: [x0, x1, y0, y1],
+        mask,
+        map1,
+        map2,
+      } = maps,
       dev = this.dev,
       format = navigator.gpu.getPreferredCanvasFormat(),
       RW = x1 - x0,
@@ -932,7 +974,12 @@ ${eights}
     canvas.width = Math.round(VW * share);
     canvas.height = Math.round(VH * share);
     this.ctx = canvas.getContext('webgpu') as GPUCanvasContext;
-    this.ctx.configure({ device: dev, format, alphaMode: clear ? 'premultiplied' : 'opaque', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+    this.ctx.configure({
+      device: dev,
+      format,
+      alphaMode: clear ? 'premultiplied' : 'opaque',
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+    });
     const base = dev.createTexture({
         size: [w, h],
         format: 'rgba8unorm',
@@ -960,6 +1007,8 @@ ${eights}
         const s = x.toPrecision(9);
         return /[.e]/.test(s) ? s : s + '.0';
       };
+    const turn = X[0] * Y[1] - X[1] * Y[0],
+      back = [Y[1] / turn, -Y[0] / turn, -X[1] / turn, X[0] / turn]; // from the picture of the head to the photo
     const soft = dev.createTexture({
         size: [RW, RH],
         format: 'r8unorm',
@@ -976,7 +1025,7 @@ ${eights}
         `
 @group(0) @binding(12) var base: texture_2d<f32>;
 @group(0) @binding(13) var soft: texture_2d<f32>;
-${view ? CLEAR({ at: `vec2f(${n(o[0])}, ${n(o[1])}) + (r.x - 0.5) * vec2f(${n(X[0])}, ${n(X[1])}) + (r.y - 0.5) * vec2f(${n(Y[0])}, ${n(Y[1])})`, big: n(1 / share), roi: [x0, y0, RW, RH], photo: [w, h], ...view }) : ''}
+${view ? CLEAR({ chin: clear!.body.chin, back: back.map(n), at: `vec2f(${n(o[0])}, ${n(o[1])}) + (r.x - 0.5) * vec2f(${n(X[0])}, ${n(X[1])}) + (r.y - 0.5) * vec2f(${n(Y[0])}, ${n(Y[1])})`, big: n(1 / share), roi: [x0, y0, RW, RH], photo: [w, h], ...view }) : ''}
 @fragment fn f(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let p = at.xy * ${n(1 / share)}; let b = textureSampleLevel(base, line, p / vec2f(${w}, ${h}), 0.0).rgb; let r = p - vec2f(${x0}, ${y0});
   let k = textureSampleLevel(soft, line, r / vec2f(${RW}, ${RH}), 0.0).r; if (any(r < vec2f(0)) || any(r > vec2f(${RW}, ${RH})) || k == 0.0) { return vec4f(b, 1); }
@@ -984,16 +1033,35 @@ ${view ? CLEAR({ at: `vec2f(${n(o[0])}, ${n(o[1])}) + (r.x - 0.5) * vec2f(${n(X[
   return vec4f(mix(b, face(q), k), 1);
 }`,
     });
-    void module.getCompilationInfo().then(i => i.messages.forEach(m => m.type === 'error' && console.error(`light ${m.lineNum}: ${m.message}`)));
+    void module
+      .getCompilationInfo()
+      .then(i => i.messages.forEach(m => m.type === 'error' && console.error(`light ${m.lineNum}: ${m.message}`)));
     this.pipe = dev.createRenderPipeline({
       layout: 'auto',
       vertex: view?.body
-        ? { module, entryPoint: 'net', buffers: [0, 1].map(shaderLocation => ({ arrayStride: 8, attributes: [{ shaderLocation, offset: 0, format: 'float32x2' as const }] })) }
+        ? {
+            module,
+            entryPoint: 'net',
+            buffers: [0, 1].map(shaderLocation => ({
+              arrayStride: 8,
+              attributes: [{ shaderLocation, offset: 0, format: 'float32x2' as const }],
+            })),
+          }
         : { module, entryPoint: 'v' },
       fragment: {
         module,
         entryPoint: clear ? 'g' : 'f',
-        targets: [{ format, ...(view?.body && { blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } }) }],
+        targets: [
+          {
+            format,
+            ...(view?.body && {
+              blend: {
+                color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
+                alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
+              },
+            }),
+          },
+        ],
       },
     });
     if (clear && view?.body) {
@@ -1007,9 +1075,18 @@ ${view ? CLEAR({ at: `vec2f(${n(o[0])}, ${n(o[1])}) + (r.x - 0.5) * vec2f(${n(X[
           dev.queue.writeBuffer(b, 0, x);
           return b;
         };
-      this.net_ = { stand, to: put(stand.rest, GPUBufferUsage.VERTEX), from: put(stand.rest, GPUBufferUsage.VERTEX), faces: put(stand.faces, GPUBufferUsage.INDEX) };
+      this.net_ = {
+        back,
+        stand,
+        to: put(stand.rest, GPUBufferUsage.VERTEX),
+        from: put(stand.rest, GPUBufferUsage.VERTEX),
+        faces: put(stand.faces, GPUBufferUsage.INDEX),
+      };
     }
-    if (clear) this.there = dev.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    if (clear) {
+      this.there = dev.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+      dev.queue.writeBuffer(this.there, 16, new Float32Array([1, 0, 0, 0, 0, 0, 0, 0]));
+    }
     this.bind = this.looks(this.pipe, [base, soft], !!clear);
   }
   /** How the whole head is turned: the 2 x 2 matrix, less one, that leads from places around kp to places around q. */
@@ -1256,10 +1333,41 @@ ${view ? CLEAR({ at: `vec2f(${n(o[0])}, ${n(o[1])}) + (r.x - 0.5) * vec2f(${n(X[
     } else p.draw(3);
     p.end();
   }
+  /**
+   * The networks tilt and move the head inside its own picture, and with a body that would leave the neck behind. So that part is taken out again where
+   * the head is laid onto the body (`still` in CLEAR), and the bones do it (stand.ts), from the shoulders up.
+   */
+  private hold(kp: Float32Array) {
+    const net = this.net_;
+    if (!net) return;
+    const r = this.rest,
+      c = (q: Float32Array, a: number) => STEADY.reduce((v, i) => v + q[i * 3 + a], 0) / STEADY.length,
+      [a, b, p, q] = [c(r, 0), c(r, 1), c(kp, 0), c(kp, 1)];
+    let s = 0,
+      k = 0;
+    for (const i of STEADY) {
+      const u = r[i * 3] - a,
+        v = r[i * 3 + 1] - b,
+        x = kp[i * 3] - p,
+        y = kp[i * 3 + 1] - q;
+      s += u * y - v * x;
+      k += u * x + v * y;
+    }
+    const turn = Math.atan2(s, k),
+      // the motion network lifts the head a little for good, which makes every neck longer: only what changes counts
+      high = q - b;
+    net.high = net.high === undefined ? high : net.high + 0.012 * (high - net.high);
+    const x = 256 * (p - a),
+      y = 256 * 0.4 * (high - net.high),
+      [m0, m1, m2, m3] = net.back;
+    net.held = { turn, x: m0 * x + m1 * y, y: m2 * x + m3 * y };
+    this.dev.queue.writeBuffer(this.there!, 16, new Float32Array([Math.cos(turn), Math.sin(turn), a, b, p, q, 0, 0]));
+  }
   /** Draws one picture onto the canvas; done when the graphics chip is done. */
   show(kp: Float32Array, at = performance.now() / 1000) {
+    this.hold(kp);
     const e = this.draw(kp);
-    if (this.net_) this.dev.queue.writeBuffer(this.net_.to, 0, this.net_.stand.at(at));
+    if (this.net_) this.dev.queue.writeBuffer(this.net_.to, 0, this.net_.stand.at(at, this.net_.held));
     if (this.ctx) this.lay(e, this.ctx.getCurrentTexture().createView(), this.pipe!, this.bind!, this.net_);
     this.dev.queue.submit([e.finish()]);
     return this.dev.queue.onSubmittedWorkDone();
@@ -1268,7 +1376,7 @@ ${view ? CLEAR({ at: `vec2f(${n(o[0])}, ${n(o[1])}) + (r.x - 0.5) * vec2f(${n(X[
   move() {
     if (!this.net_ || !this.ctx) return Promise.resolve();
     const e = this.dev.createCommandEncoder();
-    this.dev.queue.writeBuffer(this.net_.to, 0, this.net_.stand.at(performance.now() / 1000));
+    this.dev.queue.writeBuffer(this.net_.to, 0, this.net_.stand.at(performance.now() / 1000, this.net_.held));
     this.lay(e, this.ctx.getCurrentTexture().createView(), this.pipe!, this.bind!, this.net_);
     this.dev.queue.submit([e.finish()]);
     return this.dev.queue.onSubmittedWorkDone();
@@ -1311,10 +1419,15 @@ ${view ? CLEAR({ at: `vec2f(${n(o[0])}, ${n(o[1])}) + (r.x - 0.5) * vec2f(${n(X[
     return now;
   }
   private there?: GPUBuffer;
-  private net_?: { stand: Stand; to: GPUBuffer; from: GPUBuffer; faces: GPUBuffer };
+  private net_?: { held?: Held; high?: number; back: number[]; stand: Stand; to: GPUBuffer; from: GPUBuffer; faces: GPUBuffer };
   /** How much of the person is there already, 0 to 1: they come out of nothing and go again. */
   appear(share: number) {
-    if (this.there) this.dev.queue.writeBuffer(this.there, 0, new Float32Array([share, performance.now() / 1000, 0, 0]));
+    if (this.there)
+      this.dev.queue.writeBuffer(
+        this.there,
+        0,
+        new Float32Array([share, performance.now() / 1000, (this.cut[0] + 40) / 256, (this.cut[1] + 28) / 256]),
+      );
   }
   private looks(pipe: GPURenderPipeline, more: GPUTexture[] = [], clear = false) {
     return this.dev.createBindGroup({

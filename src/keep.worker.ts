@@ -16,7 +16,7 @@ type Packed = {
   a: Feeds;
   maps: Record<string, { n: number; whole?: Float32Array; half?: ArrayBuffer; eight?: ArrayBuffer; low?: number[]; step?: number[] }>;
   pictures: Record<string, ArrayBuffer>;
-  body?: { w: number; h: number; joints?: Float32Array };
+  body?: { w: number; h: number; joints?: Float32Array; lower?: number; chin?: number };
 };
 const EIGHT = ['tex', 'tex2', 'low', 'low2', 'mouths'],
   HALF = (globalThis as any).Float16Array as
@@ -95,7 +95,7 @@ async function pack({ a, told }: Made): Promise<Packed> {
     a: Object.fromEntries(Object.entries(a).map(([k, v]) => [k, { data: Float32Array.from(v.data as Float32Array), shape: v.shape }])),
     maps,
     pictures,
-    body: told.body && { w: told.body.w, h: told.body.h, joints: told.body.joints },
+    body: told.body && { w: told.body.w, h: told.body.h, joints: told.body.joints, lower: told.body.lower, chin: told.body.chin },
   };
 }
 async function unpack(p: Packed): Promise<Made> {
@@ -174,7 +174,12 @@ self.onmessage = async ({ data }: MessageEvent<Keep>) => {
     const p = 'open' in data ? await unbundle(data.open) : await go<Packed | undefined>('readonly', s => s('faces').get(data.get)),
       made = p && FINE.includes(p.made) ? await unpack(p) : undefined;
     const move = made
-      ? [...Object.values(made.told.maps), ...made.told.photos, ...Object.values(made.told.plate ?? {}), ...(made.told.body ? [made.told.body.rgba] : [])].map(x => x.buffer as ArrayBuffer)
+      ? [
+          ...Object.values(made.told.maps),
+          ...made.told.photos,
+          ...Object.values(made.told.plate ?? {}),
+          ...(made.told.body ? [made.told.body.rgba] : []),
+        ].map(x => x.buffer as ArrayBuffer)
       : [];
     postMessage({ made } satisfies Kept, { transfer: [...new Set(move)] });
   } catch (e) {
