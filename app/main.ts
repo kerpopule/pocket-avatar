@@ -1,6 +1,7 @@
 // Talking avatars: ready-made invented people speak live in the browser (their mouths are mixed from a small video, see face2d.js).
 // A visitor's own photo is turned into a talking video by ampixa-talkinghead, an existing photo model, on the visitor's own device (photo/photo.ts).
 import { liveFace, signs, type Mouths } from '../src/face2d';
+import { bodyFor } from '../src/bodies';
 import { createAudioLipsync, type AudioLipsync } from '../src/lipsync/audio';
 import type { VoiceModel } from '../src/lipsync/follow';
 import type { Ask, Tell } from '../src/speech/worker';
@@ -20,6 +21,8 @@ import nano_ from '../src/speech/nano.ts?worker&url';
 import READY from '../src/speech/voices.json';
 import type { PhotoAvatar, Step } from '../src/photo/photo';
 import type { PhotoLive } from '../src/photo/live';
+import type { Show } from '../src/photo/light';
+import { css, GROUNDS, paint, place, shadow, type Ground } from '../src/scene';
 declare const __BUILD__: string;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -244,6 +247,292 @@ async function main() {
       else (now[i] as HTMLElement).style.setProperty('--i', String(at));
     }
   }
+  // How much of them is seen, and what is behind them. One choice for everybody, kept in this browser.
+  type Size = 'head' | 'half' | 'whole';
+  const VIEW = 'avatar-view',
+    SIZES: Record<Size, string> = { head: 'Headshot', half: 'Half body', whole: 'Full body' },
+    show_ = document.querySelector<HTMLElement>('.show')!,
+    ground = $('ground'),
+    shade = $('shade'),
+    fits = matchMedia('(max-width: 759px)'),
+    inside = document.documentElement.classList.contains('in'),
+    pics = new Map<string, string>(); // pictures of one's own people, by their name in the store
+  let size: Size = 'head',
+    chose = false,
+    behind = 'photo',
+    ownGround: Blob | undefined;
+  try {
+    const v = JSON.parse(localStorage.getItem(VIEW) ?? '{}') as { size?: Size; behind?: string };
+    if (!inside && v.size && v.size in SIZES) {
+      size = v.size;
+      chose = true;
+    }
+    if (!inside && v.behind) behind = v.behind;
+  } catch {
+    /* As it comes. */
+  }
+  const viewed = () => {
+    try {
+      localStorage.setItem(VIEW, JSON.stringify({ size: chose ? size : undefined, behind }));
+    } catch {
+      /* Only for this visit. */
+    }
+  };
+  /** How much there is to show of somebody: a photo of one's own may end below the shoulders. */
+  const sizeOf = (id = who_): Size => {
+    const most = isMe(id) ? (me_(id)?.body ?? 'head') : 'whole';
+    return size === 'head' || most === 'head' ? 'head' : most === 'half' ? 'half' : size;
+  };
+  /** How the face engine is to draw them; nothing: the headshot as it was taken. */
+  const mode = (id = who_): Show | undefined => {
+    if (!good || inside) return;
+    const s = sizeOf(id);
+    return s !== 'head' ? s : behind === 'photo' ? undefined : 'bust';
+  };
+  /** What has to be learnt for that. Half and all of somebody come from the same photo. */
+  const kind = (id = who_) => {
+    const m = mode(id);
+    return m === 'half' || m === 'whole' ? 'body' : (m ?? '');
+  };
+  /** A picture of one's own from the store, as an address. */
+  async function pic(key: string) {
+    const there = pics.get(key);
+    if (there) return there;
+    const b = await keep.photo(key).catch(() => undefined);
+    if (!b) return;
+    const u = pics.get(key) ?? URL.createObjectURL(b);
+    pics.set(key, u);
+    return u;
+  }
+  const forget = (id: string) => {
+    for (const [k, u] of pics)
+      if (k.startsWith(`${id}/`)) {
+        URL.revokeObjectURL(u);
+        pics.delete(k);
+      }
+  };
+  let standing: Show | undefined; // how they stand there now: cut out, or nothing for a photo as it was taken
+  /** Everything that belongs in the picture before somebody moves, loaded; what comes back puts it there. */
+  async function staged(id: string): Promise<() => void> {
+    const m = mode(id);
+    let as = m,
+      src: string | undefined;
+    if (!isMe(id)) src = asset(m ? `people/${id}-${m}.webp` : `people/${id}-big.jpg`);
+    else if (m) {
+      src = await pic(`${id}/${m}`);
+      if (!src) {
+        as = undefined; // not cut out yet: until then the photo itself
+        src = m === 'bust' ? undefined : await pic(`${id}/body`);
+      }
+    }
+    src ??= picture!;
+    const there = await Object.assign(new Image(), { src }).decode().then(
+      () => true,
+      () => false,
+    );
+    if (!there && as) {
+      as = undefined; // without a connection, and never seen before
+      src = isMe(id) ? picture! : asset(`people/${id}-big.jpg`);
+    }
+    const wall = as && (await wallOf(id));
+    return () => {
+      standing = as;
+      still.src = src;
+      still.classList.toggle('tall', !as && src !== picture && isMe(id)); // the whole photo: the head is at its top
+      still.style.opacity = as && alive ? '0' : '1';
+      show_.classList.toggle('cut', !!as);
+      ground.style.background = wall ?? '';
+      void still.decode().then(lay, lay);
+      lay();
+    };
+  }
+  const chosenGround = (): Ground => GROUNDS.find(g => g.id === behind) ?? { id: 'own', name: 'Your picture' };
+  /** What is behind them, for the page. */
+  async function wallOf(id: string) {
+    const g = chosenGround();
+    if (g.inner) return css(g);
+    const u = g.id === 'own' ? await pic('ground') : g.id === 'photo' ? (isMe(id) ? await pic(`${id}/room`) : asset(`people/${id}-room.jpg`)) : undefined;
+    if (u) await Object.assign(new Image(), { src: u }).decode().catch(() => {});
+    return u ? `center / cover no-repeat url("${u}")` : 'none';
+  }
+  /** Puts them where they belong: head and shoulders on the lower edge, a whole person with their feet on the floor. */
+  function lay() {
+    const live_ = document.getElementById('alive'),
+      narrow = fits.matches,
+      over = narrow && standing !== 'bust' && !document.documentElement.classList.contains('low') ? 34 : 0, // the title is up there
+      box =
+        standing && still.naturalWidth
+          ? place(standing, still.naturalWidth, still.naturalHeight, show_.clientWidth, show_.clientHeight - (narrow ? 26 : 0) - over)
+          : undefined;
+    if (box) box[1] += over;
+    const put = (e: HTMLElement | null, b?: readonly number[]) => {
+      if (e) ['left', 'top', 'width', 'height'].forEach((k, i) => e.style.setProperty(k, b ? `${b[i].toFixed(1)}px` : ''));
+    };
+    put(still, box);
+    put(live_, box);
+    shade.hidden = !box || standing !== 'whole' || behind === 'off' || behind === 'green';
+    put(shade, box && shadow(box));
+  }
+  new ResizeObserver(() => requestAnimationFrame(lay)).observe(show_);
+  /** The same background for a video. */
+  async function painted(w: number, h: number) {
+    const e = await ready_!,
+      c = new OffscreenCanvas(w, h),
+      m = e.clear!,
+      f = e.frame!,
+      at = place(m, f.w, f.h, w, h),
+      g = chosenGround(),
+      u = g.inner ? undefined : g.id === 'own' ? await pic('ground') : g.id === 'photo' ? (isMe(who_) ? await pic(`${who_}/room`) : asset(`people/${who_}-room.jpg`)) : undefined,
+      img = u ? await createImageBitmap(await (await fetch(u)).blob()).catch(() => undefined) : undefined;
+    paint(c.getContext('2d')!, w, h, g, img, m === 'whole' ? at : undefined);
+    return { ground: c.transferToImageBitmap(), at };
+  }
+  let sizes_: ((id: string) => void) | undefined,
+    grounds_: ((id: string) => void) | undefined;
+  /** Draws the choices, and says what somebody's photo does not have. */
+  function views() {
+    $('view').hidden = inside || !good;
+    if ($('view').hidden) return;
+    sizes_ ??= choice(
+      $('sizes'),
+      Object.entries(SIZES).map(([id, label]) => ({ id, label, draw: b => (b.textContent = label) })),
+      id => {
+        chose = true;
+        look({ size: id as Size });
+      },
+    );
+    grounds_ ??= choice(
+      $('grounds'),
+      [...GROUNDS.slice(0, 2), { id: 'own', name: 'Your own picture' } as Ground, ...GROUNDS.slice(2)].map(g => ({
+        id: g.id,
+        label: g.name,
+        draw: b => {
+          if (g.inner) b.style.background = css(g);
+          else
+            b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${
+              { photo: 'M4 6h16v12H4zM4 16l5-5 4 4 3-3 4 4M15.500 9.500h.01', off: 'M6 18 18 6M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 0 0 0-17Z', own: 'M12 6v12M6 12h12' }[g.id]
+            }"/></svg>`;
+        },
+      })),
+      id => {
+        if (id === 'own' && (!ownGround || behind === 'own')) return $('ground-file').click(); // again: another one
+        look({ behind: id });
+      },
+    );
+    sizes_(size);
+    grounds_(behind);
+    $('ground-say').lastElementChild!.textContent = chosenGround().name;
+    const own_ = $('grounds').querySelector<HTMLElement>('[data-id=own]')!;
+    if (ownGround) void pic('ground').then(u => u && (own_.style.background = `center / cover url("${u}")`));
+    else own_.style.background = '';
+    own_.classList.toggle('has', !!ownGround);
+    const note = $('view-note'),
+      less = isMe(who_) && size !== sizeOf();
+    note.hidden = !less && behind !== 'off';
+    if (less) {
+      const b = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Add a photo', onclick: () => another() });
+      note.replaceChildren(`This photo of ${me_()?.name ?? 'yours'} ${sizeOf() === 'half' ? 'ends above the feet' : 'shows only head and shoulders'}. For ${size === 'whole' ? 'full' : 'half'} body, add one that shows ${size === 'whole' ? 'you from head to toe' : 'you down to the hips'}. `, b);
+    } else note.textContent = 'A video cannot be see-through, so it gets a dark background. Green screen can be cut out later in any video app.';
+  }
+  let looked = 0;
+  /** Another size or another background, at once. */
+  function look(to: { size?: Size; behind?: string }, keep_ = true) {
+    const was = mode();
+    if (to.size) size = to.size;
+    if (to.behind) behind = to.behind;
+    if (keep_) viewed();
+    views();
+    const mine = ++looked;
+    if (mode() !== was) {
+      if (speaking) quiet();
+      rest();
+      made.pause();
+      made.hidden = true;
+      label.hidden = true;
+      quietly.hidden = true;
+      quietly.pause();
+    }
+    filmed();
+    void staged(who_).then(put => {
+      if (mine !== looked) return;
+      put();
+      if (mode() !== was) stirs();
+    });
+  }
+  /** Who stands there breathes as soon as the face engine is there; a headshot as it was taken has its quiet film for that. */
+  function stirs() {
+    const id = who_;
+    if (weak || asking) return;
+    void asked.then(async () => {
+      if (id !== who_) return;
+      if (!mode() && !isMe(id)) {
+        quietly.src = asset(`people/${id}-idle.mp4`);
+        quietly.onplaying = () => {
+          if (who_ === id && good && !mode()) quietly.hidden = false;
+        };
+        void quietly.play().catch(() => {});
+        if (engine) void facing().catch(() => {});
+        return;
+      }
+      if (!engine && (phone || !(await (await import('../src/photo/files')).kept()))) return;
+      if (id !== who_ || speaking) return;
+      if (mode()) await (isMe(id) ? wake() : rouse()).catch(e => console.warn('stirs', e));
+      else void facing().catch(() => {});
+    });
+  }
+  const groundFile = $<HTMLInputElement>('ground-file');
+  groundFile.onchange = async () => {
+    const f = groundFile.files?.[0];
+    groundFile.value = '';
+    if (!f) return;
+    try {
+      const shot = await createImageBitmap(f),
+        k = Math.min(1, 1920 / Math.max(shot.width, shot.height)),
+        c = new OffscreenCanvas(Math.round(shot.width * k), Math.round(shot.height * k));
+      c.getContext('2d')!.drawImage(shot, 0, 0, c.width, c.height);
+      ownGround = await c.convertToBlob({ type: 'image/jpeg', quality: 0.88 });
+    } catch {
+      return tell('This picture cannot be opened here. A JPEG works.');
+    }
+    const old = pics.get('ground');
+    if (old) URL.revokeObjectURL(old);
+    pics.set('ground', URL.createObjectURL(ownGround));
+    await keep.picture('ground', ownGround).catch(full);
+    look({ behind: 'own' });
+  };
+  /** A second photo of somebody of one's own, with more of them in it. */
+  let more_: string | undefined;
+  function another() {
+    more_ = who_;
+    makeRoom();
+    file.value = '';
+    file.click();
+  }
+  /** Where the head is in a photo and how far down it goes. The first time this loads 10 MB; if it does not work the middle is taken. */
+  async function framed(shot: ImageBitmap) {
+    if (!good) return;
+    tell('Looking at your photo…');
+    try {
+      return await Promise.race([import('../src/photo/frame').then(m => m.frame(shot)), wait(45).then(() => undefined)]);
+    } catch (e) {
+      console.warn('frame', e);
+    } finally {
+      tell();
+    }
+  }
+  /** The whole photo, for half and full body. */
+  async function bodily(id: string, shot: ImageBitmap) {
+    const k = Math.min(1, 1920 / Math.max(shot.width, shot.height)),
+      c = document.createElement('canvas');
+    c.width = Math.round(shot.width * k);
+    c.height = Math.round(shot.height * k);
+    c.getContext('2d')!.drawImage(shot, 0, 0, c.width, c.height);
+    const b = await new Promise<Blob>((ok, no) => c.toBlob(x => (x ? ok(x) : no(new Error('picture'))), 'image/jpeg', 0.92));
+    forget(id);
+    pics.set(`${id}/body`, URL.createObjectURL(b));
+    await keep.picture(`${id}/body`, b).catch(e => console.warn('keep', e));
+  }
+
   async function pick(id: string) {
     if (speaking) quiet();
     if (!ear) rest();
@@ -275,19 +564,20 @@ async function main() {
         return void pick('mara');
       }
       picture = shot;
-    } else {
-      const next = Object.assign(new Image(), { src: asset(`people/${id}-big.jpg`) });
-      await next.decode().catch(() => {});
-      if (who_ !== id) return;
     }
+    await asked;
+    looked++; // what was being put there for somebody else is not wanted any more
+    const put = await staged(id);
+    if (who_ !== id) return;
+    views();
     made.pause();
-    made.hidden = true;
+    made.hidden = true; label.hidden = !alive;
     filmed();
     canvas.style.opacity = '0';
     quietly.hidden = true;
     quietly.pause();
+    put();
     if (isMe(id)) {
-      still.src = picture!;
       face!.stop();
       speak.textContent = 'Speak';
       tell();
@@ -298,7 +588,8 @@ async function main() {
         if (!isOwn(v)) group = groupOf(v);
         voices();
       }
-      if (engine || (me_(id)?.made && !phone)) void facing().catch(() => {});
+      if (mode()) stirs();
+      else if (engine || (me_(id)?.made && !phone)) void facing().catch(() => {});
       return;
     }
     speak.textContent = 'Speak';
@@ -307,19 +598,11 @@ async function main() {
       voice = p.voice;
       voices();
     }
-    still.src = asset(`people/${id}-big.jpg`);
     face!.stop();
-    await asked;
-    if (who_ !== id) return;
     if (!good) return simple(id);
     // The person waits in a short quiet film; it begins and ends in the pose of the picture.
-    quietly.src = asset(`people/${id}-idle.mp4`);
-    quietly.onplaying = () => {
-      if (who_ === id && good) quietly.hidden = false;
-    };
-    void quietly.play().catch(() => {});
     tell();
-    if (engine) void facing().catch(() => {}); // the face engine runs already: this face is ready before anybody presses Speak
+    stirs(); // if the face engine runs already, this face is ready before anybody presses Speak
   }
   /** Where the full face cannot run: a simple mouth over a film. */
   async function simple(id: string) {
@@ -351,14 +634,29 @@ async function main() {
     } catch {
       return tell('This picture cannot be opened here. A JPEG works.');
     }
-    const side = Math.min(shot.width, shot.height),
+    if (Math.min(shot.width, shot.height) < 256) return tell('This picture is too small. Try a bigger one.');
+    const to = more_;
+    more_ = undefined;
+    const f = await framed(shot);
+    if (to && me_(to)) {
+      if (!f?.body || (f.body === 'half' && size === 'whole' && me_(to)!.body))
+        return tell(`This photo ${f?.body ? 'ends above the feet' : 'shows only head and shoulders'} too. Take a step back and try again.`);
+      await bodily(to, shot);
+      me_(to)!.body = f.body;
+      await keep.person(me_(to)!).catch(console.warn);
+      again_(to);
+      return;
+    }
+    const mid = Math.min(shot.width, shot.height),
+      [X, Y, side] = f?.head ?? [(shot.width - mid) / 2, shot.height > shot.width ? (shot.height - mid) * 0.3 : 0, mid],
       c = document.createElement('canvas');
-    if (side < 256) return tell('This picture is too small. Try a bigger one.');
-    c.width = c.height = Math.min(1280, side);
+    if (side < 130) return tell('The face is too small in this picture. Come closer, or use a sharper photo.');
+    c.width = c.height = Math.max(512, Math.min(1280, Math.round(side)));
+    c.getContext('2d')!.imageSmoothingQuality = 'high';
     c.getContext('2d')!.drawImage(
       shot,
-      (shot.width - side) / 2,
-      shot.height > shot.width ? (shot.height - side) * 0.3 : 0,
+      X,
+      Y,
       side,
       side,
       0,
@@ -376,7 +674,12 @@ async function main() {
     small.getContext('2d')!.drawImage(c, 0, 0, 160, 160);
     shots.clear(); // the others are in the store
     shots.set(id, c.toDataURL('image/jpeg', 0.92));
-    mine_.unshift({ id, name, small: small.toDataURL('image/jpeg', 0.85), at: Date.now(), made: 0 });
+    mine_.unshift({ id, name, small: small.toDataURL('image/jpeg', 0.85), at: Date.now(), made: 0, body: f?.body });
+    if (f?.body) {
+      await bodily(id, shot);
+      if (!chose) size = f.body; // as much as there is, until they choose
+    }
+    views();
     $('mine').hidden = true;
     // Safe before anything heavy begins: a phone that runs out of memory now, and starts the page again, still has them.
     unfinished({ id, tries: 1 });
@@ -388,6 +691,13 @@ async function main() {
     await pick(id);
     ask_(id);
     facing().catch(() => {});
+  }
+  /** Somebody's body is new: everything that was made of an older one goes, and they stand there again. */
+  function again_(id: string) {
+    ready_ = undefined;
+    whose = '';
+    void keep.unlearn(id).catch(console.warn);
+    if (who_ === id) void pick(id).then(() => facing().catch(() => {}));
   }
   /** Learning a photo takes the most memory of all, so on a phone the voice, the ears and the face from before go first. They come back by themselves. */
   function makeRoom() {
@@ -430,7 +740,7 @@ async function main() {
   const newer_ = () => {
     if (new_ && new_.voiced && me_(new_.id)?.made) unfinished();
   };
-  function sheetFor(on: boolean) {
+  function sheetFor(on: boolean) { if (on) lower(false);
     asking = on;
     sheet.classList.toggle('new', on);
     newBox.hidden = !on;
@@ -519,7 +829,7 @@ async function main() {
     );
   };
   /** Puts a new person into the store once their face is there; before that nobody knows whether the photo shows one. */
-  async function store(id: string, made?: keep.Made) {
+  async function store(id: string, made?: keep.Made, already = 0) {
     const p = me_(id),
       shot = shots.get(id);
     if (!p) return;
@@ -529,10 +839,10 @@ async function main() {
         await keep.person(p, await (await fetch(shot)).blob());
       }
       if (!me_(id)) return void keep.take(id);
-      if (made && !p.made) {
+      if (made) {
         const size = await keep.face(id, made);
         if (me_(id)) p.made = size;
-      }
+      } else if (already) p.made ||= already;
       if (new_?.id === id) newer_();
       shots.delete(id); // from now on it comes from the store
       if (me_(id)) await keep.person(p);
@@ -688,6 +998,7 @@ async function main() {
       shot = shots.get(id),
       known = heardBy.get(id);
     shots.delete(id);
+    forget(id);
     heardBy.delete(id);
     learnt.delete(id);
     if (!list.length && !(v ? mine_ : owns).length) edit(false);
@@ -747,6 +1058,11 @@ async function main() {
     mine_ = [];
     owns = [];
     shots.clear();
+    for (const u of pics.values()) URL.revokeObjectURL(u);
+    pics.clear();
+    ownGround = undefined;
+    if (behind === 'own') behind = 'photo';
+    viewed();
     heardBy.clear();
     for (const id of Object.keys(roles_)) delete roles_[id];
     try {
@@ -765,10 +1081,10 @@ async function main() {
   let clip: File | undefined,
     clipOf = '';
   /** Who says what in which voice: a video belongs to exactly that. */
-  const scene = () => [who_, voice, text.value.trim()].join('\n');
+  const scene = () => [who_, voice, mode() ?? '', mode() ? behind + (behind === 'own' ? pics.get('ground') : '') : '', text.value.trim()].join('\n');
   /** The button for the video: makes it, and saves it once it is there. */
   function filmed() {
-    save.hidden = !isMe(who_);
+    save.hidden = !good && !isMe(who_);
     save.disabled = false;
     save.textContent = clipOf === scene() ? 'Save the video' : 'Make a video of it';
   }
@@ -814,11 +1130,16 @@ async function main() {
     }
   };
   let turn_: Promise<void> = Promise.resolve();
-  async function learnFace() {
+  /** Whose face, and what of it. */
+  const wanted = () => `${isMe(who_) ? picture! : asset(`people/${who_}-big.jpg`)}#${kind()}`;
+  async function learnFace(): Promise<PhotoAvatar> {
     const id = who_,
       own_ = isMe(id),
+      what = kind(id),
+      m = mode(id),
+      key = wanted(),
       mine = own_ ? picture! : asset(`people/${who_}-big.jpg`);
-    whose = mine;
+    whose = key;
     engine ??= import('../src/photo/photo').then(async m => {
       const e = new m.PhotoAvatar(making);
       Object.assign((window as any).avatar, { photo: e });
@@ -837,14 +1158,23 @@ async function main() {
       over = ok;
     });
     await before;
-    if (mine !== whose) {
+    if (key !== whose) {
       over();
       return ready_!;
     }
+    let worked = true; // whether something new was found out about a photo of one's own
+    e.clear = m;
+    e.shares = undefined;
     try {
+      if (what === 'body') await bodyOf(e, id);
+      else {
       const shot = await (await fetch(mine)).blob();
-      if (!own_) await e.photo(shot, (await import('../src/photo/files')).own(id));
+      if (!own_) {
+        if (m) e.shares = () => fetch(asset(`people/${id}-share.webp`)).then(r => (r.ok ? r.blob() : undefined));
+        await e.photo(shot, (await import('../src/photo/files')).own(id));
+      } else if (m && (await kept__(e, `${id}/clear`, shot))) worked = false;
       else if (
+
         me_(id)?.made &&
         (await keep
           .back(id)
@@ -857,17 +1187,46 @@ async function main() {
             return false;
           }))
       ) {
-        /* It was made here before. */
-      } else
+        worked = !!m; // it was made here before; without a background there is still the cutting out
+      } else {
+        e.clear = undefined; // first with the room around them, which is what is kept
         await e.photo(shot).catch(async error => {
           // the light painter first; where it does not run, the big networks
           if ((error as Error).message === 'face' || mine !== picture) throw error;
           console.warn('light', error);
           await e.photo(shot, undefined, undefined, false);
         });
-      if (own_ && !(me_(id)?.made && !shots.has(id))) void store(id, e.made);
+        const made = e.made;
+        if (me_(id) && made) await store(id, made); // it was not kept yet, or could not be read
+        e.clear = m;
+        if (m && made) await e.photo(shot, undefined, undefined, true, made);
+      }
+      if (own_ && m && worked && e.made) {
+        void keep.face(`${id}/clear`, e.made).catch(error => console.warn('keep', error));
+        await stands(e, id, ['bust']);
+      }
+      }
       if (asking && new_?.id === id) newSay.textContent = 'Your photo is ready. Tap a voice to hear it.';
     } catch (error) {
+      if (what === 'body' && own_ && /^(face|two)$/.test((error as Error).message)) {
+        // the whole photo is no use: only the head then
+        const p = me_(id);
+        if (p) {
+          p.body = undefined;
+          void keep.person(p).catch(console.warn);
+        }
+        over();
+        if (who_ !== id) return ready_!;
+        const two = (error as Error).message === 'two';
+        views();
+        void staged(id).then(put => who_ === id && put());
+        const next = (ready_ = learnFace());
+        void next.then(
+          () => tell(two ? 'There is more than one person in this photo, so only the head is used.' : 'The face is too small in this photo for that, so only the head is used.'),
+          () => {},
+        );
+        return next;
+      }
       if (own_ && (error as Error).message === 'face') {
         mine_ = mine_.filter(p => p.id !== id);
         shots.delete(id);
@@ -886,10 +1245,61 @@ async function main() {
     }
     return e;
   }
+  /** A face that was made and kept before. */
+  const kept__ = (e: PhotoAvatar, key: string, shot: Blob) =>
+    keep
+      .back(key)
+      .then(async made => {
+        if (made) await e.photo(shot, undefined, undefined, true, made);
+        return !!made;
+      })
+      .catch(error => {
+        console.warn('kept', error);
+        return false;
+      });
+  /** Pictures of how somebody of one's own stands there before they move: with them the page is ready at once the next time. */
+  async function stands(e: PhotoAvatar, id: string, all: Show[]) {
+    const m = e.clear;
+    for (const s of all) {
+      e.clear = s;
+      const b = await e.still();
+      if (!b) continue;
+      const old = pics.get(`${id}/${s}`);
+      pics.set(`${id}/${s}`, URL.createObjectURL(b));
+      if (old) setTimeout(() => URL.revokeObjectURL(old), 3000);
+      await keep.picture(`${id}/${s}`, b).catch(error => console.warn('keep', error));
+    }
+    e.clear = m;
+    if (who_ === id && !alive) {
+      const put = await staged(id);
+      if (who_ === id && !alive) put();
+    }
+  }
+  /** Half and all of somebody. The ready-made ones were learnt before, and that comes from the net the first time (6 MB each). */
+  async function bodyOf(e: PhotoAvatar, id: string) {
+    if (!isMe(id)) {
+      const { shot, made } = await bodyFor(id);
+      return e.photo(shot, undefined, undefined, true, made);
+    }
+    const shot = await (await fetch((await pic(`${id}/body`))!)).blob();
+    if (await kept__(e, `${id}/body`, shot)) return;
+    await e.photo(shot);
+    const p = me_(id);
+    if (!p) return;
+    if (e.made) {
+      const size_ = await keep.face(`${id}/body`, e.made).catch(error => (full(error), 0));
+      if (shots.has(id) || !p.made) await store(id, undefined, size_ || 1);
+    }
+    if (e.alone) {
+      const room = await (await import('../src/scene')).room(shot, e.alone);
+      pics.set(`${id}/room`, URL.createObjectURL(room));
+      await keep.picture(`${id}/room`, room).catch(error => console.warn('keep', error));
+    }
+    await stands(e, id, p.body === 'whole' ? ['half', 'whole'] : ['half']);
+  }
   /** The face of whoever is on the screen, learnt if it is not yet. */
   const facing = () => {
-    const mine = isMe(who_) ? picture! : asset(`people/${who_}-big.jpg`);
-    if (!ready_ || whose !== mine) {
+    if (!ready_ || whose !== wanted()) {
       const p = (ready_ = learnFace());
       p.catch(() => {
         if (ready_ === p) ready_ = undefined;
@@ -926,7 +1336,7 @@ async function main() {
       if (!good) people();
       how(why);
       // Somebody who was here before has the files; on a computer the face then wakes at once.
-      if (good && !phone && (await (await import('../src/photo/files')).kept()) && !isMe(who_)) void facing().catch(() => {});
+      if (good && !mode() && !phone && (await (await import('../src/photo/files')).kept()) && !isMe(who_)) void facing().catch(() => {});
     })
     .catch(e => {
       console.warn(e);
@@ -940,6 +1350,13 @@ async function main() {
       await wake();
     } catch (e) {
       console.warn(e);
+      if ((e as Error).message === 'body') {
+        // their body comes from the net the first time
+        const name = PEOPLE[who_].name;
+        look({ size: 'head' }, false);
+        tell(`The body of ${name} is not on this device yet. That needs the internet once, so here is the headshot.`);
+        return rouse();
+      }
       good = false;
       how('broken');
       rest();
@@ -994,13 +1411,14 @@ async function main() {
   document.querySelector('.show')!.append(...credit().parts);
   const label = Object.assign(document.createElement('b'), { id: 'made-by', textContent: 'Made with AI', hidden: true });
   still.after(label);
-  let rising: { id: string; mine: number; it: Promise<void> } | undefined;
+  let rising: { id: string; mine: number; as?: Show; it: Promise<void> } | undefined;
   /** Never two at the same time for the same person. */
   function wake(mine = visit): Promise<void> {
-    if (rising?.id === who_ && rising.mine === mine) return rising.it;
+    if (rising?.id === who_ && rising.mine === mine && rising.as === mode()) return rising.it;
     const r = {
       id: who_,
       mine,
+      as: mode(),
       it: wake_(mine).finally(() => {
         if (rising === r) rising = undefined;
       }),
@@ -1011,7 +1429,8 @@ async function main() {
     if (alive?.gone) rest();
     if (alive) return; // never two: the second one was hidden behind the first, and a phone had no memory left
     const id = who_,
-      gone = () => mine !== visit || id !== who_;
+      as = mode(),
+      gone = () => mine !== visit || id !== who_ || as !== mode(id);
     filming = 'wake';
     const e = await facing().finally(() => {
       filming = '';
@@ -1028,8 +1447,10 @@ async function main() {
       l = new PhotoLive();
     c.style.opacity = '0';
     quietly.after(c);
+    e.clear = as;
     try {
       await l.start(e, c, phone);
+      if (as) l.appear(true, 1);
     } catch (error) {
       l.stop();
       c.remove();
@@ -1044,7 +1465,12 @@ async function main() {
     made.hidden = true;
     alive = l;
     waking = 2;
+    lay();
     c.style.opacity = '1';
+    if (as)
+      setTimeout(() => {
+        if (alive === l) still.style.opacity = '0'; // it would be seen beside them when they move
+      }, 120);
     canvas.style.opacity = '0';
     setTimeout(() => {
       if (alive === l) quietly.pause();
@@ -1077,12 +1503,13 @@ async function main() {
     alive?.stop();
     alive = undefined;
     waking = 0;
-    label.hidden = true;
+    label.hidden = !!made.hidden || !!standing;
+    still.style.opacity = '1';
     const c = document.getElementById('alive');
     if (!c) return;
-    if (isMe(who_)) return c.remove();
+    if (isMe(who_) || standing) return c.remove();
     c.id = 'was';
-    if (good) void quietly.play().catch(() => {});
+    if (good && !mode()) void quietly.play().catch(() => {});
     else canvas.style.opacity = '1';
     c.style.opacity = '0';
     setTimeout(() => c.remove(), 400);
@@ -1994,7 +2421,7 @@ async function main() {
       );
   }
   let tired = 0; // the brain sleeps in when nobody talks for a while
-  function hangUp(why?: string, again = 'Try again') {
+  function hangUp(why?: string, again = 'Try again') { lower(false);
     visit++;
     thinking?.abort();
     thinking = undefined;
@@ -2541,7 +2968,7 @@ async function main() {
         }
       });
     for (const id of Object.keys(PEOPLE))
-      for (const f of [`${id}.jpg`, `${id}-big.jpg`, `${id}-idle.mp4`])
+      for (const f of ['.jpg', '-big.jpg', '-idle.mp4', '-share.webp', '-bust.webp', '-half.webp', '-whole.webp', '-whole.jpg', '-room.jpg'].map(x => id + x))
         jobs.push(() =>
           fetch(asset(`people/${f}`)).then(a => {
             if (!a.ok) throw new Error(`load ${f}`);
@@ -2843,6 +3270,8 @@ async function main() {
       if (id !== job) return;
       const all = new Float32Array(parts.reduce((a, p) => a + p.length, 0));
       parts.reduce((at, p) => (all.set(p, at), at + p.length), 0);
+      e.clear = mode();
+      e.ground = painted;
       const film_ = await e.say(all, 24000, stop.signal);
       if (id !== job) return;
       URL.revokeObjectURL(made.src);
@@ -2851,6 +3280,7 @@ async function main() {
       clipOf = scene();
       filmed();
       made.hidden = false;
+      label.hidden = !!e.clear; // that video is seen whole, with the label that is in it
       tell();
       await made.play().catch(() => tell('Tap the picture to play.'));
     } catch (error) {
@@ -2886,7 +3316,72 @@ async function main() {
     void (made.paused ? made.play() : made.pause());
   };
 
-  const sheetIs = () => document.documentElement.style.setProperty('--sheet', `${sheet.offsetHeight}px`);
+  // The panel goes down with a swipe or a tap on its handle, so that only the person is on the screen, and comes back the same way.
+  const grab = $<HTMLButtonElement>('grab'),
+    PEEK = 30;
+  let down = false;
+  const sheetIs = () => document.documentElement.style.setProperty('--sheet', `${down ? PEEK - 4 : sheet.offsetHeight}px`);
+  function lower(on: boolean) {
+    sheet.style.transform = '';
+    if (on === down) return;
+    down = on;
+    if (on && document.activeElement !== grab) (document.activeElement as HTMLElement | null)?.blur();
+    document.documentElement.classList.toggle('low', on);
+    for (const e of sheet.children) if (e !== grab) (e as HTMLElement).inert = on;
+    grab.ariaExpanded = String(!on);
+    grab.ariaLabel = on ? 'Show the options' : 'Hide the options';
+    sheetIs();
+  }
+  grab.onclick = () => lower(!down);
+  {
+    let x = 0,
+      y = 0,
+      at = 0,
+      way: '' | 'maybe' | 'pull' = '',
+      by = 0;
+    const show_ = document.querySelector<HTMLElement>('.show')!,
+      hide = () => (matchMedia('(min-width: 760px)').matches ? 0 : sheet.offsetHeight - PEEK),
+      begin = (e: TouchEvent) => {
+        const t = e.target as Element;
+        way = '';
+        if (e.touches.length > 1 || !hide() || document.documentElement.classList.contains('in') || t.closest('input, textarea, select, .i, .card')) return;
+        for (let b: Element | null = t; b && b !== sheet && b !== show_; b = b.parentElement) if (b.scrollTop > 0 || b.scrollWidth > b.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(b).overflowX) && !down && b.id !== 'scroll' && b.id !== 'chat' && b.id !== 'new-here') return;
+        way = 'maybe';
+        x = e.touches[0].clientX;
+        y = e.touches[0].clientY;
+        at = e.timeStamp;
+        by = 0;
+      },
+      move = (e: TouchEvent) => {
+        if (!way) return;
+        const dx = e.touches[0].clientX - x,
+          dy = e.touches[0].clientY - y;
+        if (way === 'maybe') {
+          if (Math.hypot(dx, dy) < 5) return;
+          if (Math.abs(dx) > Math.abs(dy) || (down ? dy > 0 : dy < 0)) return void (way = '');
+          way = 'pull';
+          document.documentElement.classList.add('pull');
+        }
+        if (e.cancelable) e.preventDefault(); // nothing scrolls meanwhile, and letting go presses nothing
+        by = dy;
+        sheet.style.transform = `translateY(${Math.min(hide(), Math.max(0, (down ? hide() : 0) + dy))}px)`;
+      },
+      end = (e: TouchEvent) => {
+        if (way !== 'pull') return;
+        way = '';
+        document.documentElement.classList.remove('pull');
+        const far = Math.abs(by) > 70 || Math.abs(by) / Math.max(1, e.timeStamp - at) > 0.4,
+          to = e.type !== 'touchcancel' && far ? by > 0 : down;
+        sheet.style.transform = '';
+        lower(to);
+      };
+    for (const el of [sheet, show_]) {
+      el.addEventListener('touchstart', e => { if (el === sheet || down) begin(e); else way = ''; }, { passive: true });
+      el.addEventListener('touchmove', move, { passive: false });
+      el.addEventListener('touchend', end);
+      el.addEventListener('touchcancel', end);
+    }
+  }
   sheetIs();
   new ResizeObserver(sheetIs).observe(sheet);
   let was = performance.now();
@@ -2897,7 +3392,7 @@ async function main() {
     if (lips && speaking) lips.update(dt);
   });
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && !isMe(who_)) void (good ? quietly : loop).play().catch(() => {});
+    if (!document.hidden && !isMe(who_) && !mode()) void (good ? quietly : loop).play().catch(() => {});
   });
   Object.assign(window, {
     avatar: {
@@ -2921,6 +3416,11 @@ async function main() {
       get speaking() {
         return speaking;
       },
+      get view() {
+        return { size, behind, mode: mode(), standing };
+      },
+      look,
+      others,
       setOwn(x: Float32Array) {
         own = kept_(x);
         if (!own) return false;
@@ -2937,8 +3437,8 @@ async function main() {
   people();
   let first_ = 'mara';
   try {
-    [mine_, owns] = await Promise.race([
-      Promise.all([keep.people(), keep.voices()]),
+    [mine_, owns, ownGround] = await Promise.race([
+      Promise.all([keep.people(), keep.voices(), keep.photo('ground')]),
       wait(3).then(() => {
         throw new Error('store');
       }),
@@ -2949,6 +3449,7 @@ async function main() {
   } catch (e) {
     console.warn('keep', e);
   }
+  if (behind === 'own' && !ownGround) behind = 'photo';
   try {
     const n = JSON.parse(localStorage.getItem(NEW) ?? 'null') as New | null;
     if (n) {

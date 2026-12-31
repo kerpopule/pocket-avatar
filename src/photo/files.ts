@@ -1,7 +1,7 @@
 // The files of the photo model: where from, how big, their SHA-256 and the layout they run best in.
 import { OWNS } from './own';
 import { ONE } from './one';
-import { asset, maker } from '../assets';
+import { asset, maker, storing } from '../assets';
 const HERE = 'photo/',
   THEIRS = 'maker:';
 export const FPS = 25,
@@ -29,6 +29,8 @@ export const FILES = {
   crisp_: [`${HERE}m/crisp-ffbe4362.data`, 2426592, 'ffbe436211240defc6291db11ba27a8db311a75ddd72dc2ef27fc8ee91590287', 'cpu'],
   seen: [`${THEIRS}common/face_landmarker.task`, 3758596, '64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff', 'cpu'],
   cut: [`${HERE}m/cut.tflite`, 249537, '191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b', 'cpu'],
+  outline: [`${HERE}m/outline-73e2d1cb.onnx`, 14679580, '73e2d1cb63138aeda70939077a40df97c7dc1c3f908089b37a21ca8f386c1897', 'NCHW'],
+  bones: [`${HERE}m/bones.task`, 9398198, '5134a3aad27a58b93da0088d431f366da362b44e3ccfbe3462b3827a839011b1', 'cpu'],
   start: [`${THEIRS}common/defaults.npz`, 24830, 'a3782863b8a9137b609bda20c522c836c1e8a3cdc6d5207a420849cd4e22439f', 'cpu'],
   start2: [`${THEIRS}common/defaults.json`, 3175, '29b34cb72dbfef8278863f91a2b400dcf80a9c77bebcfbe0f04e98933245c530', 'cpu'],
 } as const satisfies Record<string, readonly [string, number, string, Way]>;
@@ -43,8 +45,10 @@ export const about = (n: Name): readonly [string, number, string, Way] =>
   );
 /** The light drawing network (the makers' pruned one) only comes when a device is too slow for the sharp one. */
 export const FOR_PHOTOS = ['motion', 'look', 'look_', 'face', 'face_', 'crisp', 'crisp_', 'hear', 'hear2', 'act', 'act_', 'act__'] as const; // the ready-made people do without them
+/** Only for a picture without a background: who is the person, and where are shoulders, hips and feet. */
+export const FOR_CLEAR = ['outline', 'bones'] as const;
 export const NAMES = (Object.keys(FILES) as (keyof typeof FILES)[]).filter(
-  n => !n.startsWith('soft') && !(FOR_PHOTOS as readonly string[]).includes(n),
+  n => !n.startsWith('soft') && !(FOR_CLEAR as readonly string[]).includes(n) && !(FOR_PHOTOS as readonly string[]).includes(n),
 );
 /** With the light painter for every picture: the big network draws a new picture eight times, then only the small ones work. */
 export const FOR_ONE = ['motion', 'look', 'look_', 'face', 'face_', 'reader', 'one', 'one_'] as const;
@@ -144,7 +148,7 @@ export async function load(url: string, size: number, got: (bytes: number) => vo
 /** A checked file, from the browser's store if it is there. */
 export async function file(name: Name, got: (bytes: number) => void): Promise<Uint8Array> {
   const [url, size, sum] = about(name),
-    store = await self.caches?.open(KEPT).catch(() => undefined),
+    store = storing ? await self.caches?.open(KEPT).catch(() => undefined) : undefined,
     kept = await store?.match(url);
   if (kept) {
     const b = new Uint8Array(await kept.arrayBuffer());
@@ -166,7 +170,7 @@ export async function file(name: Name, got: (bytes: number) => void): Promise<Ui
 
 /** Everything the ready-made people need (what an own photo needs is there since it was made) into the browser's store, so that it works without a connection. */
 export async function stock(share: (part: number) => void, stop: AbortSignal) {
-  const names = [...new Set<Name>([...NAMES, 'one', 'one_', ...(Object.keys(OWNS) as Name[])])],
+  const names = [...new Set<Name>([...NAMES, ...FOR_CLEAR, 'one', 'one_', ...(Object.keys(OWNS) as Name[])])],
     all = names.reduce((a, n) => a + about(n)[1], 0);
   let sum = 0;
   for (const n of names) {

@@ -17,12 +17,13 @@
   </head>
   <body>
     <div class="show">
+      <div id="ground" aria-hidden="true"></div><i id="shade" aria-hidden="true" hidden></i>
       <img id="still" alt="" /><canvas id="stage" role="img" aria-label="The talking person"></canvas
       ><video id="made" playsinline hidden></video><video id="loop" muted loop playsinline aria-hidden="true"></video>
     </div>
     <header><h1>Make your avatar</h1></header>
     <p id="news" role="status">One moment…</p>
-    <main class="sheet">
+    <main class="sheet"><button id="grab" type="button" aria-expanded="true" aria-label="Hide the options"></button>
       <section id="chat" aria-label="Talk" hidden>
         <p id="state" role="status"><i></i><span></span></p>
         <p id="you"></p>
@@ -72,6 +73,13 @@
             </p>
             <p class="small" id="mine-say">The first time, the face engine loads (about 200 MB, so better on Wi-Fi).</p>
             <p class="small" id="tip" hidden></p>
+          </div>
+          <div id="view" hidden>
+            <div class="seg" id="sizes" role="radiogroup" aria-label="How much of them is shown"></div>
+            <p id="ground-say">Background: <b></b></p>
+            <div id="grounds" role="radiogroup" aria-label="Background"></div>
+            <input type="file" id="ground-file" accept="image/*" hidden />
+            <p class="small" id="view-note" hidden></p>
           </div>
           <div id="people" class="faces" role="radiogroup" aria-label="Person"></div>
           <p class="small mine-note" id="people-note" hidden>

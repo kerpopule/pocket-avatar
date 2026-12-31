@@ -1,1 +1,0 @@
-import{n as e}from"./assets-Div62y6T.js";const t=e.then(()=>import(`./think-DiQ_HHql.js`));self.onmessage=({data:e})=>{t.then(t=>t.take(e),e=>postMessage({failed:String(e?.message??e)}))};

@@ -79,10 +79,10 @@ export class PhotoLive {
   /** Ready when the first pictures are planned; from then on the canvas shows the person. */
   async start(photo: PhotoAvatar, canvas: HTMLCanvasElement, light: boolean) {
     const off = canvas.transferControlToOffscreen(),
-      { plan, stage } = photo.live(off, light);
+      { plan, stage, give } = photo.live(off, light);
     this.plan = plan;
     this.photo = photo;
-    Object.assign(this.seen, await this.work({ live: stage }, [off]));
+    Object.assign(this.seen, await this.work({ live: stage }, [off, ...give]));
     this.quick = this.seen.way === 'quick';
     await this.window(0, WIN); // also warms everything up
     const t = performance.now();
@@ -143,6 +143,48 @@ export class PhotoLive {
     if (what === 'nod') {
       if (!this.next && !this.news.length) this.news.push(what);
     } else this.news = [what];
+  }
+  private slept = 0;
+  private sleepy = 0;
+  private up?: () => void;
+  /** Without a background: they come out of nothing, and go again. Once gone their time stands still, and nothing is worked out or drawn. */
+  appear(there: boolean, ms: number) {
+    clearTimeout(this.sleepy);
+    if (there) this.wake();
+    else
+      this.sleepy = self.setTimeout(() => {
+        this.slept ||= performance.now();
+      }, ms + 100);
+    this.send({ there, ms });
+  }
+  private wake() {
+    if (!this.slept) return;
+    this.zero += performance.now() - this.slept;
+    this.slept = 0;
+    this.send({ zero: this.zero });
+    this.up?.();
+    this.up = undefined;
+  }
+  /** Sound that somebody else is playing: this piece is heard at `at` (milliseconds since 1970). The lips join in as soon as they can. */
+  follow(sound: Float32Array, at: number) {
+    this.wake();
+    let t = this.next;
+    if (t && !(t.at >= 0 && !t.done)) t = undefined;
+    if (t) {
+      const late = Math.round((((at - this.zero) / PIC - t.at) * 960 - t.n) / 960) * 960; // it had to wait: so do the lips
+      if (late > 0) this.speech(new Float32Array(late));
+      this.speech(sound);
+      return;
+    }
+    this.next = undefined;
+    this.speech(sound);
+    this.next!.at = Math.max(0, Math.round((at - this.zero) / PIC));
+    this.talks = [...this.talks.slice(-1), this.next!];
+    this.turn = true;
+  }
+  /** How long a picture takes here, for looking into it. */
+  gauge() {
+    return this.work({ gauge: true });
   }
   stop() {
     this.alive = false;
@@ -237,6 +279,7 @@ export class PhotoLive {
   }
   private async run() {
     while (this.alive) {
+      if (this.slept) await new Promise<void>(r => (this.up = r));
       const now = this.now,
         soon = Math.ceil(now + (this.cost * 1.15) / PIC + 2),
         t = this.next;

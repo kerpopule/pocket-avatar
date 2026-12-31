@@ -7,6 +7,9 @@ import VOICES from './speech/voices.json';
 import { asset, crew } from './assets';
 import type { Brain, Turn } from './brains';
 import { credit } from './credit';
+import { back, face, opened, packed } from './keep';
+import type { Show } from './photo/light';
+import { bodyFor } from './bodies';
 import { ears, listen, type Ear } from './ear';
 import { missing } from './photo/able';
 import { own } from './photo/files';
@@ -42,6 +45,18 @@ export type Options = {
   progress?: (what: 'face' | 'voice' | 'ears', share: number) => void;
   /** The small round i that says who made this. If you switch it off, give the credit somewhere else, see CREDIT.md. */
   credit?: boolean;
+  /** With a photo: a name under which what was worked out about it is kept in this browser, so that it is there at once the next time. */
+  keep?: string;
+  /** With a photo: what `packed()` gave for it before, so that nothing has to be worked out again. */
+  made?: Blob;
+  /** With a photo: hears what was worked out, as one file, before anything is shown; the memory for it is then given back. */
+  learnt?: (made: Blob) => void;
+  /** Uses less memory: no films, and no `packed()`. */
+  thrifty?: boolean;
+  /** Without a background, on whatever lies behind it on your page. It is not there until `appear()`. */
+  clear?: boolean;
+  /** With `clear`: only the head, head and shoulders ('bust'), down to the hips, or all there is in the photo. The body breathes and sways a little; who stands puts their weight from one foot to the other. */
+  show?: Show;
   /** The words "Made with AI" on the picture. */
   label?: boolean;
 };
@@ -107,6 +122,8 @@ export class Avatar {
       box = Object.assign(document.createElement('div'), { className: 'box' });
     this.still.alt = '';
     Object.assign(this.label, { textContent: 'Made with AI', className: 'made', hidden: options.label === false });
+    if (options.clear) this.still.hidden = true;
+    host.classList.toggle('clear', !!options.clear);
     box.append(this.still, this.label);
     if (options.credit !== false) box.append(...(this.about = credit()).parts);
     this.root.replaceChildren(style, box);
@@ -118,7 +135,7 @@ export class Avatar {
   }
 
   /** Somebody else, or another voice. What is already loaded stays. */
-  change({ character, photo, voice }: Pick<Options, 'character' | 'photo' | 'voice'>): Promise<void> {
+  change({ character, photo, voice, keep, made: given, show, learnt }: Pick<Options, 'character' | 'photo' | 'voice' | 'keep' | 'made' | 'show' | 'learnt'>): Promise<void> {
     const next = this.turn
       .catch(() => {})
       .then(async () => {
@@ -130,7 +147,14 @@ export class Avatar {
         this.stop();
         if (character && !(character in PEOPLE)) throw new Error(`There is no character "${character}".`);
         if (character && !voice) this.voice = PEOPLE[character].voice;
-        const from = photo ?? asset(`people/${character}-big.jpg`),
+        if (show) this.options.show = show;
+        const ready =
+            character && this.options.clear && (this.options.show === 'half' || this.options.show === 'whole')
+              ? await bodyFor(character).catch(e => {
+                  throw Object.assign(new Error('The body could not be loaded. Is there a connection?'), { cause: e });
+                })
+              : undefined,
+          from = photo ?? ready?.shot ?? asset(`people/${character}-big.jpg`),
           shot =
             typeof from === 'string'
               ? await fetch(from).then(r => {
@@ -138,7 +162,7 @@ export class Avatar {
                   return r.blob();
                 })
               : from;
-        const picture = photo ? await square(shot) : shot,
+        const picture = photo ? await (this.options.clear ? whole(shot) : square(shot)) : shot,
           old = this.still.src;
         this.still.src = URL.createObjectURL(picture);
         if (old.startsWith('blob:')) URL.revokeObjectURL(old);
@@ -149,15 +173,28 @@ export class Avatar {
           });
           await this.engine.load();
         }
-        await this.engine.photo(picture, character && own(character)).catch(e => {
+        this.engine.thrifty = !!this.options.thrifty;
+        this.engine.clear = this.options.clear ? (this.options.show ?? 'head') : undefined;
+        this.engine.shares = character && !ready ? () => fetch(asset(`people/${character}-share.webp`)).then(r => (r.ok ? r.blob() : undefined)) : undefined;
+        const made = photo ? await (given ? opened(given) : keep ? back(keep) : Promise.resolve(undefined)).catch(() => undefined) : ready?.made;
+        await this.engine.photo(picture, ready ? undefined : character && own(character), undefined, true, made).catch(e => {
           throw (e as Error).message === 'face'
             ? new Error('There is no clear face in this photo. One from the front, in good light, works best.')
-            : e;
+            : (e as Error).message === 'two'
+              ? new Error('There is more than one person in this photo. Take one with only one person in it, or crop it.')
+              : e;
         });
+        if (photo && keep && !made && this.engine.made) await face(keep, this.engine.made).catch(console.warn);
+        if (learnt && photo && !made && this.engine.made) await packed(this.engine.made).then(learnt, console.warn);
         await this.wake();
       });
     this.turn = next;
     return next;
+  }
+  /** What was worked out about a photo, as one file (about 7 MB): `made` takes it back. Nothing for the ready-made people. */
+  async packed(): Promise<Blob | undefined> {
+    await this.turn.catch(() => {});
+    return this.engine?.made && packed(this.engine.made);
   }
   private async wake() {
     const live = new PhotoLive(),
@@ -178,6 +215,7 @@ export class Avatar {
       throw e;
     }
     if (this.gone) return live.stop();
+    if (this.shown) live.appear(true, 1);
     c.style.opacity = '1';
     before[0]?.stop();
     before[1]?.remove();
@@ -249,6 +287,23 @@ export class Avatar {
       if (id === this.job) this.speaking = false;
     }
   }
+  /** Speaks along with a sound that something else is playing: `piece` (24,000 a second) is heard at `at`, in milliseconds since 1970. Piece after piece, then `followed()`; `stop()` if it was cut off. */
+  follow(piece: Float32Array, at: number) {
+    this.speaking = true;
+    this.live?.follow(piece, at);
+  }
+  followed() {
+    this.speaking = false;
+    this.live?.over();
+  }
+  /** With `clear`: comes together out of nothing, or goes again. Settles when it is there, or gone. */
+  async appear(there = true, ms = there ? 900 : 700) {
+    await this.turn;
+    this.shown = there;
+    this.live?.appear(there, ms);
+    await wait(ms / 1000);
+  }
+  private shown = false;
   /** Quiet, right now. */
   stop() {
     this.job++;
@@ -602,6 +657,19 @@ async function mono(from: Blob | ArrayBuffer | string | AudioBuffer) {
   s.connect(c.destination);
   s.start();
   return (await c.startRendering()).getChannelData(0).slice() as Float32Array<ArrayBuffer>;
+}
+/** All of a photo, not too big, and without what a camera writes into it: without a background, who is in it may be shown down to the feet. */
+async function whole(from: Blob): Promise<Blob> {
+  const shot = await createImageBitmap(from),
+    k = Math.min(1, 1920 / Math.max(shot.width, shot.height)),
+    c = document.createElement('canvas');
+  if (Math.min(shot.width, shot.height) < 256) throw new Error('This picture is too small, it needs 256 pixels or more.');
+  c.width = Math.round(shot.width * k);
+  c.height = Math.round(shot.height * k);
+  const g = c.getContext('2d')!;
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(shot, 0, 0, c.width, c.height);
+  return new Promise((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('picture'))), 'image/jpeg', 0.95));
 }
 /** A photo as the engine likes it: square, not too big, and without what a camera writes into it (place, time). */
 async function square(from: Blob): Promise<Blob> {

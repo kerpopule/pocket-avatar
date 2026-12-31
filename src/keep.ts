@@ -5,12 +5,15 @@ import keep_worker_ from './keep.worker.ts?worker&url';
 import type { Keep, Kept, Made } from './keep.worker';
 export type { Made } from './keep.worker';
 /** small: a little picture for the list, as a data address. voice: what they spoke with last. made: their face is kept too. */
-export type Person = { id: string; name: string; small: string; voice?: string; at: number; made: number } & Role;
+/** body: there is a photo of more than head and shoulders, and how much it shows. */
+export type Person = { id: string; name: string; small: string; voice?: string; at: number; made: number; body?: 'half' | 'whole' } & Role;
 /** Who somebody is, in the visitor's words, and how they say hello as that. */
 export type Role = { role?: string; hi?: string };
 /** A copied voice: what the voice model heard in the recording. The recording itself is not kept. */
 export type Voice = { id: string; name: string; at: number; tone?: Float32Array }; // tone: what the copy needs to sound like the recording
-type Whole = { person: Person; photo?: Blob; made?: unknown };
+type Whole = { person: Person; photo?: Blob; made?: unknown; more?: [store: string, key: string, what: unknown][] };
+/** What else there may be of a person: without a background (clear), with their body, and how they stand there before they move. */
+const MORE = ['clear', 'body', 'bust', 'half', 'whole', 'room'];
 
 let db_: Promise<IDBDatabase> | undefined;
 export const open = () =>
@@ -75,6 +78,9 @@ function work(what: Keep): Promise<Kept> {
 }
 /** Keeps a face; gives its size in bytes. */
 export const face = async (id: string, made: Made) => ((await work({ keep: made, id })) as { size: number }).size;
+/** A face as one file, for a program that keeps it itself, and back. */
+export const packed = async (made: Made) => ((await work({ pack: made })) as { packed: Blob }).packed;
+export const opened = async (from: Blob) => ((await work({ open: from })) as { made?: Made }).made;
 /** A kept face, ready to be drawn; nothing if there is none or it was made by another version. */
 export const back = async (id: string) => ((await work({ get: id })) as { made?: Made }).made;
 
@@ -85,17 +91,36 @@ export async function take(id: string): Promise<Whole> {
     photo_(id),
     go<unknown>('readonly', s => s('faces').get(id)),
   ]);
+  const more: Whole['more'] = [];
+  for (const n of ['photos', 'faces'])
+    for (const m of MORE) {
+      const what = await go<unknown>('readonly', s => s(n).get(`${id}/${m}`));
+      if (what) more.push([n, `${id}/${m}`, what]);
+    }
   await go<void>('readwrite', s => {
     for (const n of ['people', 'photos', 'faces']) s(n).delete(id);
+    for (const [n, key] of more) s(n).delete(key);
   });
-  return { person, photo, made };
+  return { person, photo, made, more };
 }
 const photo_ = photo;
-export const putBack = ({ person, photo, made }: Whole) =>
+export const putBack = ({ person, photo, made, more }: Whole) =>
   go<void>('readwrite', s => {
     s('people').put(person);
     if (photo) s('photos').put(photo, person.id);
     if (made) s('faces').put(made, person.id);
+    for (const [n, key, what] of more ?? []) s(n).put(what, key);
+  });
+/** A picture under a name of its own: somebody's body, how they stand there, or a background. */
+export const picture = (key: string, b: Blob) =>
+  go<void>('readwrite', s => {
+    s('photos').put(b, key);
+  });
+/** What was worked out about somebody's body goes; the photo of it stays. */
+export const unlearn = (id: string) =>
+  go<void>('readwrite', s => {
+    s('faces').delete(`${id}/body`);
+    for (const m of ['half', 'whole', 'room']) s('photos').delete(`${id}/${m}`);
   });
 export async function takeVoice(id: string) {
   const [v, x] = await Promise.all([go<Voice>('readonly', s => s('voices').get(id)), heard(id)]);

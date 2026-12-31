@@ -6,7 +6,7 @@ const ours = u =>
   u.origin === location.origin
     ? u.pathname.startsWith(AT) && /\/(assets|people|say|photo\/(run|py))\/|\.(webmanifest|png|txt)$|\/files\.json$/.test(u.pathname)
     : u.host === 'cdn.jsdelivr.net' ||
-      (u.host === 'huggingface.co' && /^\/darlow\/pocket-avatar\/resolve\/[^/]+\/(people|say|photo\/py|words\.txt)/.test(u.pathname));
+      (u.host === 'huggingface.co' && /^\/darlow\/pocket-avatar\/resolve\/[^/]+\/(people|say|photo\/py|words\.txt)/.test(u.pathname) && !u.pathname.endsWith('.bin'));
 // The page itself is kept from the first visit on, so that it opens without a connection.
 addEventListener('install', e =>
   e.waitUntil(

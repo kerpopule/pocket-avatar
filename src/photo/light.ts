@@ -11,7 +11,9 @@ export type Pack = {
 };
 /** What the reader said about a picture just now: its maps, and the two photos (1024 x 1024 RGBA) everything is bent from. */
 import type { Plate } from './plate';
-export type Told = { maps: Record<string, Float32Array>; photos: [Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>]; plate?: Plate };
+import type { Alone } from './alone';
+import { Stand } from './stand';
+export type Told = { maps: Record<string, Float32Array>; photos: [Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>]; plate?: Plate; body?: Alone };
 /** The eight expressions a new picture is drawn with once. */
 export const looks = (net: Pack) => new Float32Array(net.bin.slice(net.tensors.looks.at, net.tensors.looks.at + 8 * 63 * 4));
 /** Twice as large, 512 to 1024 (bicubic, as in PyTorch). x: three planes, 0 to 1. */
@@ -61,7 +63,46 @@ const MOUTH = { w: 80, h: 56, S: 8, P: 64, Q: 128 },
   LIPS = [6, 12, 14, 17, 19, 20],
   FIRM = Array.from({ length: 21 }, (_, i) => i).filter(i => !LIPS.includes(i)); // FIRM: what does not move with speech
 
-/** The last step: both pictures, each bent into place, one or the other for every spot, and what the network adds. q: 0 to 1 across the face picture. */
+/** How much of somebody without a background is shown: only the head, head and shoulders, down to the hips, or all there is in the photo. */
+export type Show = 'head' | 'bust' | 'half' | 'whole';
+type View = { at: string; big: string; roi: number[]; box: number[]; photo: number[]; side: number; body: boolean; cut: { left: number; right: number; bottom: number } };
+/** The person alone (see alone.ts), coming together out of nothing. The head moves; the body stands as in stand.ts. */
+const CLEAR = ({ at, big, roi: [x0, y0, w, h], box: [vx, vy, vw, vh], photo: [pw, ph], side, body, cut }: View) => `
+@group(0) @binding(14) var<uniform> there: vec4f;
+fn hash(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+fn cloud(p: vec2f) -> f32 { let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2f(1, 0)), u.x), mix(hash(i + vec2f(0, 1)), hash(i + vec2f(1, 1)), u.x), u.y); }
+fn theirs(p: vec2f, right: f32) -> vec4f { let q = clamp(p * 0.5 + 0.5, vec2f(0.5 / 1024.0), vec2f(1.0 - 1.0 / 1024.0)); let c = textureSampleLevel(photo, line, vec2f((q.x + right) * 0.5, q.y), 0.0); return vec4f(c.rgb * c.a, c.a); }
+/** The head as it is now, colours times share. */
+fn head(q: vec2f) -> vec4f {
+  var t = textureSampleLevel(place, line, q, 0.0) + (q * 2.0 - 1.0).xyxy; var s = textureSampleLevel(much, line, q, 0.0).x; var c = textureSampleLevel(rgb, line, q, 0.0).rgb;
+  let a = (q * 256.0 - box[0].xy) / vec2f(80, 56); let b = (q * 256.0 - box[1].xy) / vec2f(112, 36); var lay = vec4f(0);
+  if (all(a > vec2f(0)) && all(a < vec2f(1))) { let m = rim(a, vec2f(80, 56)); lay = textureSampleLevel(paint0, line, a, 0.0); lay.a *= m; t += m * textureSampleLevel(fix0, line, a, 0, 0.0); let d = textureSampleLevel(fix0, line, a, 1, 0.0); s = clamp(s + m * (d.x - d.y), 0.0, 1.0); }
+  if (all(b > vec2f(0)) && all(b < vec2f(1))) { let m = rim(b, vec2f(112, 36)); c = c * (1.0 - m) + m * textureSampleLevel(paint1, line, b, 0.0).rgb; t += m * textureSampleLevel(fix1, line, b, 0, 0.0); let d = textureSampleLevel(fix1, line, b, 1, 0.0); s = clamp(s + m * (d.x - d.y), 0.0, 1.0); }
+  let p = mix(theirs(t.zw, 1.0), theirs(t.xy, 0.0), s); return vec4f(mix(clamp(p.rgb + c * p.a, vec3f(0), vec3f(p.a)), lay.rgb * p.a, lay.a), p.a);
+}
+${
+  body
+    ? `struct Spot { @builtin(position) at: vec4f, @location(0) source: vec2f }
+@vertex fn net(@location(0) to: vec2f, @location(1) source: vec2f) -> Spot { let u = (to - vec2f(${vx}, ${vy})) / vec2f(${vw}, ${vh}) * 2.0 - 1.0; return Spot(vec4f(u.x, -u.y, 0, 1), source); }
+@fragment fn g(spot: Spot) -> @location(0) vec4f { let at = spot.at; var full = spot.source;`
+    : `@fragment fn g(@builtin(position) at: vec4f) -> @location(0) vec4f { var full = at.xy * ${big} + vec2f(${vx}, ${vy});`
+}
+  let r0 = at.xy * ${big} / vec2f(${vw}, ${vh});
+  // a soft front of light goes up; just before it fine grains are already there
+  let fine = full / ${side.toFixed(1)}; let slant = vec2f(0.8 * fine.x - 0.6 * fine.y, 0.6 * fine.x + 0.8 * fine.y); let grain = cloud(slant * 210.0) * 0.45 + cloud(slant.yx * 74.0 + 3.0) * 0.35 + cloud(fine * 19.0) * 0.2; let when = clamp((${body ? '1.0' : '0.86'} - r0.y) / ${body ? '0.95' : '0.78'}, 0.0, 1.0) * 0.70 + grain * 0.12;
+  let much_ = smoothstep(when, when + 0.18, there.x); if (much_ <= 0.0) { return vec4f(0); } let far = 1.0 - much_; let front = much_ * far * 4.0;
+  full += vec2f(cloud(fine * 22.0 + there.y) - 0.5, 0.35 * far) * far * ${(0.05 * side).toFixed(1)};
+  let under = textureSampleLevel(base, line, full / vec2f(${pw}, ${ph}), 0.0)${body ? '' : ' * 0.0'};
+  let r = full - vec2f(${x0}, ${y0}); let u = r / vec2f(${w}, ${h}); let inside = all(u > vec2f(0)) && all(u < vec2f(1));
+  var k = textureSampleLevel(soft, line, u, 0.0).r; if (!inside) { k = 0.0; }
+  var p = vec4f(under.rgb * under.a, under.a); if (k > 0.0) { p = mix(p, head((${at} + 0.5) / 512.0), k); }
+  p *= much_ * ${
+    body
+      ? `${cut.bottom ? `(1.0 - smoothstep(${(1 - cut.bottom).toFixed(4)}, 1.0, r0.y))` : '1.0'} * smoothstep(0.0, ${Math.max(1e-4, cut.left).toFixed(4)}, r0.x) * smoothstep(0.0, ${Math.max(1e-4, cut.right).toFixed(4)}, 1.0 - r0.x)`
+      : '(1.0 - smoothstep(0.80, 0.985, r0.y)) * smoothstep(0.0, 0.05, r0.x) * smoothstep(0.0, 0.05, 1.0 - r0.x)'
+  };
+  let glow = p.a * front * (0.35 + 0.5 * grain); return vec4f(min(p.rgb + vec3f(0.62, 0.82, 1.0) * glow, vec3f(p.a)), p.a);
+}`;
 const LOOK = `
 @group(0) @binding(0) var line: sampler;
 @group(0) @binding(1) var rgb: texture_2d<f32>;
@@ -88,6 +129,59 @@ fn face(q: vec2f) -> vec3f {
   return clamp(mix(c * own_ + mix(skin(t.zw, 1.0), first, s) + (1.0 - own_) * (here - mix(l.rgb, first, l.a)), lay.rgb, lay.a), vec3f(0), vec3f(1));
 }
 `;
+
+/** Which part of the photo is shown, and where the person goes on beyond it: there they fade out. */
+function seen({ rgba, w, h, joints: j }: Alone, show: Show, roi: number[], side: number): Pick<View, 'box' | 'body' | 'cut'> {
+  if (show === 'head') return { box: roi, body: false, cut: { left: 0, right: 0, bottom: 0 } };
+  const on = (x: number, y: number) => rgba[4 * (y * w + x) + 3] > 40;
+  let top = 0;
+  const row = (y: number) => {
+    let k = 0;
+    for (let x = 0; x < w; x += 2) if (on(x, y)) k++;
+    return k > w / 200;
+  };
+  while (top < h - 1 && !row(top)) top++;
+  let end = h - 1;
+  while (end > top && !row(end)) end--;
+  // half of somebody goes to a little below the hips
+  const hips = j && j[3 * 23 + 2] > 0.5 && j[3 * 24 + 2] > 0.5 ? 0.5 * (j[3 * 23 + 1] + j[3 * 24 + 1]) : 0,
+    chest = hips ? 0.5 * (j![3 * 11 + 1] + j![3 * 12 + 1]) : 0,
+    far = show !== 'half' ? end : Math.min(end, Math.round(hips ? hips + 0.22 * (hips - chest) : top + 2.8 * side));
+  let left = w - 1,
+    right = 0;
+  for (let y = top; y <= far; y += 2) {
+    let a = 0,
+      b = w - 1;
+    while (a < left && !on(a, y)) a++;
+    while (b > right && !on(b, y)) b--;
+    left = Math.min(left, a);
+    right = Math.max(right, b);
+  }
+  const room = Math.round(0.05 * side),
+    aside = Math.round(0.14 * side), // for putting the weight on the other foot
+    x0 = left - aside,
+    x1 = right + aside,
+    y0 = Math.max(0, top - room),
+    y1 = far < end ? far : Math.min(h, end + room),
+    more = far < end || end > h - 4;
+  return {
+    box: [x0, y0, x1 - x0, y1 - y0],
+    body: true,
+    // who is shown down to the lower edge of a picture ends there, sharp; the canvas is laid a little below that edge
+    cut: { bottom: more && show === 'whole' ? Math.min(0.3, (0.22 * side) / (y1 - y0)) : 0, left: left < 3 ? (0.26 * side) / (x1 - x0) : 0, right: right > w - 4 ? (0.26 * side) / (x1 - x0) : 0 },
+  };
+}
+
+/** How wide the face picture is in the photo: the makers' table is a straight one, two of its spots say it. */
+const wide = ({ roi: [x0, x1], map1 }: Maps) => (512 / Math.hypot(map1[2 * (x1 - x0 - 1)] - map1[0], map1[2 * (x1 - x0 - 1) + 1] - map1[1])) * (x1 - x0 - 1);
+/** Which part of the photo the canvas shows, and how many pixels it has. */
+export function framed(body: Alone, show: Show, maps: Maps) {
+  const side = wide(maps),
+    [x0, x1, y0, y1] = maps.roi,
+    view = seen(body, show, [x0, y0, x1 - x0, y1 - y0], side),
+    share = Math.min(2, { head: 768, bust: 1100, half: 1280, whole: 1600 }[show] / Math.max(view.box[2], view.box[3]));
+  return { ...view, side, share, size: [Math.round(view.box[2] * share), Math.round(view.box[3] * share)] as [number, number] };
+}
 
 export class Light {
   bytes = 0;
@@ -821,25 +915,31 @@ ${eights}
   stage(
     canvas: OffscreenCanvas | HTMLCanvasElement,
     { rgb, w, h }: { rgb: Uint8Array; w: number; h: number },
-    { roi: [x0, x1, y0, y1], mask, map1, map2 }: Maps,
+    maps: Maps,
     size = 0,
+    clear?: { body: Alone; show: Show },
   ) {
-    const dev = this.dev,
+    const { roi: [x0, x1, y0, y1], mask, map1, map2 } = maps,
+      dev = this.dev,
       format = navigator.gpu.getPreferredCanvasFormat(),
       RW = x1 - x0,
       RH = y1 - y0,
-      share = size ? Math.min(1, size / Math.max(w, h)) : 1;
-    canvas.width = Math.round(w * share);
-    canvas.height = Math.round(h * share);
+      view = clear && framed(clear.body, clear.show, maps),
+      side = view ? view.side : 0,
+      [, , VW, VH] = view ? view.box : [0, 0, w, h],
+      // only what is to be seen, however small it is in the photo
+      share = view ? view.share : size ? Math.min(1, size / Math.max(w, h)) : 1;
+    canvas.width = Math.round(VW * share);
+    canvas.height = Math.round(VH * share);
     this.ctx = canvas.getContext('webgpu') as GPUCanvasContext;
-    this.ctx.configure({ device: dev, format, alphaMode: 'opaque', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+    this.ctx.configure({ device: dev, format, alphaMode: clear ? 'premultiplied' : 'opaque', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
     const base = dev.createTexture({
         size: [w, h],
         format: 'rgba8unorm',
         usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
       }),
-      px = new Uint8Array(w * h * 4);
-    for (let i = 0, j = 0; j < px.length; i += 3, j += 4) {
+      px = clear ? clear.body.rgba : new Uint8Array(w * h * 4);
+    for (let i = 0, j = 0; !clear && j < px.length; i += 3, j += 4) {
       px[j] = rgb[i];
       px[j + 1] = rgb[i + 1];
       px[j + 2] = rgb[i + 2];
@@ -876,6 +976,7 @@ ${eights}
         `
 @group(0) @binding(12) var base: texture_2d<f32>;
 @group(0) @binding(13) var soft: texture_2d<f32>;
+${view ? CLEAR({ at: `vec2f(${n(o[0])}, ${n(o[1])}) + (r.x - 0.5) * vec2f(${n(X[0])}, ${n(X[1])}) + (r.y - 0.5) * vec2f(${n(Y[0])}, ${n(Y[1])})`, big: n(1 / share), roi: [x0, y0, RW, RH], photo: [w, h], ...view }) : ''}
 @fragment fn f(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let p = at.xy * ${n(1 / share)}; let b = textureSampleLevel(base, line, p / vec2f(${w}, ${h}), 0.0).rgb; let r = p - vec2f(${x0}, ${y0});
   let k = textureSampleLevel(soft, line, r / vec2f(${RW}, ${RH}), 0.0).r; if (any(r < vec2f(0)) || any(r > vec2f(${RW}, ${RH})) || k == 0.0) { return vec4f(b, 1); }
@@ -883,12 +984,33 @@ ${eights}
   return vec4f(mix(b, face(q), k), 1);
 }`,
     });
+    void module.getCompilationInfo().then(i => i.messages.forEach(m => m.type === 'error' && console.error(`light ${m.lineNum}: ${m.message}`)));
     this.pipe = dev.createRenderPipeline({
       layout: 'auto',
-      vertex: { module, entryPoint: 'v' },
-      fragment: { module, entryPoint: 'f', targets: [{ format }] },
+      vertex: view?.body
+        ? { module, entryPoint: 'net', buffers: [0, 1].map(shaderLocation => ({ arrayStride: 8, attributes: [{ shaderLocation, offset: 0, format: 'float32x2' as const }] })) }
+        : { module, entryPoint: 'v' },
+      fragment: {
+        module,
+        entryPoint: clear ? 'g' : 'f',
+        targets: [{ format, ...(view?.body && { blend: { color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } } }) }],
+      },
     });
-    this.bind = this.looks(this.pipe, [base, soft]);
+    if (clear && view?.body) {
+      // where the middle of the face is in the photo
+      const d = X[0] * Y[1] - X[1] * Y[0],
+        u = 256 - o[0],
+        v = 320 - o[1],
+        stand = new Stand(clear.body, clear.body.joints, view.box, side, [x0 + (u * Y[1] - v * Y[0]) / d, y0 + (v * X[0] - u * X[1]) / d]),
+        put = (x: Float32Array<ArrayBuffer> | Uint32Array<ArrayBuffer>, usage: number) => {
+          const b = dev.createBuffer({ size: x.byteLength, usage: usage | GPUBufferUsage.COPY_DST });
+          dev.queue.writeBuffer(b, 0, x);
+          return b;
+        };
+      this.net_ = { stand, to: put(stand.rest, GPUBufferUsage.VERTEX), from: put(stand.rest, GPUBufferUsage.VERTEX), faces: put(stand.faces, GPUBufferUsage.INDEX) };
+    }
+    if (clear) this.there = dev.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.bind = this.looks(this.pipe, [base, soft], !!clear);
   }
   /** How the whole head is turned: the 2 x 2 matrix, less one, that leads from places around kp to places around q. */
   private turned(kp: Float32Array, q: Float32Array) {
@@ -1122,17 +1244,32 @@ ${eights}
     c.end();
     return e;
   }
-  private lay(e: GPUCommandEncoder, view: GPUTextureView, pipe: GPURenderPipeline, bind: GPUBindGroup) {
+  private lay(e: GPUCommandEncoder, view: GPUTextureView, pipe: GPURenderPipeline, bind: GPUBindGroup, net?: Light['net_']) {
     const p = e.beginRenderPass({ colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store' }] });
     p.setPipeline(pipe);
     p.setBindGroup(0, bind);
-    p.draw(3);
+    if (net) {
+      p.setVertexBuffer(0, net.to);
+      p.setVertexBuffer(1, net.from);
+      p.setIndexBuffer(net.faces, 'uint32');
+      p.drawIndexed(net.stand.faces.length);
+    } else p.draw(3);
     p.end();
   }
   /** Draws one picture onto the canvas; done when the graphics chip is done. */
-  show(kp: Float32Array) {
+  show(kp: Float32Array, at = performance.now() / 1000) {
     const e = this.draw(kp);
-    if (this.ctx) this.lay(e, this.ctx.getCurrentTexture().createView(), this.pipe!, this.bind!);
+    if (this.net_) this.dev.queue.writeBuffer(this.net_.to, 0, this.net_.stand.at(at));
+    if (this.ctx) this.lay(e, this.ctx.getCurrentTexture().createView(), this.pipe!, this.bind!, this.net_);
+    this.dev.queue.submit([e.finish()]);
+    return this.dev.queue.onSubmittedWorkDone();
+  }
+  /** The same face again on a body that has moved on: costs next to nothing. */
+  move() {
+    if (!this.net_ || !this.ctx) return Promise.resolve();
+    const e = this.dev.createCommandEncoder();
+    this.dev.queue.writeBuffer(this.net_.to, 0, this.net_.stand.at(performance.now() / 1000));
+    this.lay(e, this.ctx.getCurrentTexture().createView(), this.pipe!, this.bind!, this.net_);
     this.dev.queue.submit([e.finish()]);
     return this.dev.queue.onSubmittedWorkDone();
   }
@@ -1173,7 +1310,13 @@ ${eights}
     this.turn = now.catch(() => {});
     return now;
   }
-  private looks(pipe: GPURenderPipeline, more: GPUTexture[] = []) {
+  private there?: GPUBuffer;
+  private net_?: { stand: Stand; to: GPUBuffer; from: GPUBuffer; faces: GPUBuffer };
+  /** How much of the person is there already, 0 to 1: they come out of nothing and go again. */
+  appear(share: number) {
+    if (this.there) this.dev.queue.writeBuffer(this.there, 0, new Float32Array([share, performance.now() / 1000, 0, 0]));
+  }
+  private looks(pipe: GPURenderPipeline, more: GPUTexture[] = [], clear = false) {
     return this.dev.createBindGroup({
       layout: pipe.getBindGroupLayout(0),
       entries: [
@@ -1182,8 +1325,11 @@ ${eights}
         { buffer: this.box },
         ...this.parts.flatMap(p => [p.paint.createView(), p.fix.createView({ dimension: '2d-array' })]),
         ...this.back.map(t => t.createView()),
-        ...more.map(t => t.createView()),
-      ].map((resource, binding) => ({ binding, resource })),
+      ]
+        .map((resource, binding) => ({ binding, resource: resource as GPUBindingResource }))
+        .filter(b => !clear || b.binding < 10) // what is behind them is not asked for
+        .concat(more.map((t, i) => ({ binding: 12 + i, resource: t.createView() })))
+        .concat(this.there && pipe === this.pipe ? [{ binding: 14, resource: { buffer: this.there } }] : []),
     });
   }
   /** Where the time goes on the graphics chip, in microseconds; for looking into it. */

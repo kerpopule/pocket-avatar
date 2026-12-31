@@ -33,6 +33,10 @@ The network that draws every face is **2.1 MB**.
 </tr>
 </table>
 
+<img src="docs/bodies.webp" width="100%" alt="Four people speaking: a headshot, a half body and two full bodies, each on another background">
+
+**Headshot, half body or full body, on any background.** They breathe, shift their weight and let their arms hang while they talk. Works with your own photo too: it finds you, cuts you out, and does all of that in your browser.
+
 Everybody you see here is invented, and every frame was drawn by Pocket Avatar.
 
 ## Try it, keep it
@@ -40,6 +44,7 @@ Everybody you see here is invented, and every frame was drawn by Pocket Avatar.
 Open **[darlow.me/avatar](https://darlow.me/avatar)** on your phone or computer.
 
 - Pick one of 38 characters, or take a photo of yourself
+- Choose **headshot, half body or full body**, and what is behind them: the photo, nothing, a colour, green screen, or a picture of your own
 - Choose from 41 voices, mix two, or record your own
 - Press **Talk** and have a conversation, or type something and hear it at once; one more button makes a video of it
 - **Go offline:** download a brain once, switch on airplane mode, and keep talking
@@ -77,7 +82,7 @@ const talk = await avatar.converse({
 
 | | |
 |---|---|
-| `createAvatar(element, options)` | `character`, `photo` (file, picture or address), `voice`, `credit`, `label`, `progress` |
+| `createAvatar(element, options)` | `character`, `photo` (file, picture or address), `voice`, `clear` and `show` (see below), `keep` (a name under which a photo stays learnt in this browser), `credit`, `label`, `progress` |
 | `avatar.speak(text)` | Says it. Also takes a stream of text, so it can begin before an answer is complete |
 | `avatar.play(sound)` | The lips follow any recording, in any language |
 | `avatar.converse({ brain })` | Listens, lets you think in the middle of a sentence, answers, nods while you speak, and can be interrupted |
@@ -87,7 +92,7 @@ const talk = await avatar.converse({
 | `characters`, `voices` | Everybody, and everything they can sound like |
 | `missing()` | Why this browser cannot do it, or nothing |
 
-Three small pages to start from are in [`examples/`](examples). Try them like this:
+Four small pages to start from are in [`examples/`](examples). Try them like this:
 
 ```bash
 git clone https://github.com/kerpopule/pocket-avatar && cd pocket-avatar
@@ -96,13 +101,29 @@ npm run dev      # the examples
 npm run app      # the whole app, as on darlow.me/avatar
 ```
 
+### All of somebody, on any background
+
+```html
+<pocket-avatar character="grace" show="whole" style="height: 80vh"></pocket-avatar>
+```
+
+`show` is `head`, `bust` (head and shoulders), `half` or `whole`. The background is then left out, and whatever lies behind the element on your page shows through. With a photo:
+
+```js
+const avatar = await createAvatar(element, { photo: file, clear: true, show: 'whole' });
+await avatar.appear();                 // comes together out of nothing; appear(false) lets them go again
+await avatar.change({ photo: file, show: 'half' });
+```
+
+There should be one person in the photo. If their feet are in it, they stand; if not, they end where the photo ends. [`examples/body.html`](examples/body.html) shows all of it.
+
 ### Have the whole app on your own website
 
 ```bash
 npm run build:app      # app-dist/ goes on any web space, no server needed
 ```
 
-The models come from Hugging Face. To load nothing from anywhere else, fetch them first (about 800 MB, and with `BRAIN=small` in front 0.3 GB more; a visitor only loads what is used):
+The models come from Hugging Face. To load nothing from anywhere else, fetch them first (about 1.1 GB, and with `BRAIN=small` in front 0.3 GB more; a visitor only loads what is used):
 
 ```bash
 npm run assets -- app/public/files
@@ -164,6 +185,8 @@ What a visitor loads, once (it is kept for the next visit):
 | A ready-made character, with everything it needs to run | about 100 MB |
 | The first words in a ready voice | 33 MB more |
 | The first photo of your own | 135 MB more |
+| The first half or full body of a ready-made character | about 6 MB each |
+| Half or full body with a photo of your own | 25 MB more, once |
 | The first conversation | 35 MB more |
 | A brain for the device, only if you ask for it | 0.3 or 1.3 GB more |
 | Every person you make | about 6 MB, kept in your browser |
@@ -178,7 +201,7 @@ In a conversation the *words* go, as text, to the language model you chose. If t
 
 A browser with WebGPU and 16 bit numbers: Chrome and Edge 121 or newer, Safari 26 or newer, on a fairly recent computer or phone. The page says so when something is missing.
 
-What it cannot do well yet: very wide laughs do not close the lips all the way, long beards are a little soft, and it does not turn the head far. The ready voices speak English.
+What it cannot do well yet: a few very fine hairs get lost when the background is taken away, hands do not gesture, very wide laughs do not close the lips all the way, long beards are a little soft, and it does not turn the head far. The ready voices speak English.
 
 ## Please be decent
 
@@ -205,6 +228,6 @@ A star helps others find it.
 
 ## Thanks
 
-Pocket Avatar stands on open work by Ampixa, Ant Group, Kuaishou, hexgrad, drmhse, Kyutai, vidalmaxime, Telegram, Liquid AI, Hugging Face, Chris Cheng, Mika Suominen, Callable, Google and many more. Who did what, with all licences: [THIRD_PARTY.md](THIRD_PARTY.md).
+Pocket Avatar stands on open work by Ampixa, Ant Group, Kuaishou, Sam Bhattacharyya (Longpipe), hexgrad, drmhse, Kyutai, vidalmaxime, Telegram, Liquid AI, Hugging Face, Chris Cheng, Mika Suominen, Callable, Google and many more. Who did what, with all licences: [THIRD_PARTY.md](THIRD_PARTY.md).
 
 Made by [Steve Darlow](https://darlow.me).

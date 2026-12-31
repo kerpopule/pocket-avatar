@@ -3,9 +3,10 @@
 // Adapted from their browser/web/engine.js. Changed: no WebAssembly stack switching; the 3D convolutions of two networks are stored as
 // equal 2D ones, half precision , which Safari needs and all browsers like; networks leave the memory after use.
 import nets_worker_ from './nets.worker.ts?worker&url';
-import { FaceLandmarker, FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
+import { FaceLandmarker, FilesetResolver, ImageSegmenter, } from '@mediapipe/tasks-vision';
 import { halo, sharper, type Halo } from './halo';
-import { looks, type Pack, type Told } from './light';
+import { joints } from './frame';
+import { framed, looks, type Pack, type Show, type Told } from './light';
 import {
   about,
   file,
@@ -26,6 +27,7 @@ import {
 } from './files';
 import type { Do, Done } from './nets.worker';
 import type { Made } from '../keep.worker';
+import type { Alone } from './alone';
 import { Mouth } from './mouth';
 import { asset, crew, runtime } from '../assets';
 export type { Step } from './files';
@@ -39,6 +41,24 @@ function wide(x: Uint8Array, low: number[], step: number[]) {
     n = x.length / low.length;
   for (let l = 0, i = 0; l < low.length; l++) for (const end = i + n, a = low[l], b = step[l]; i < end; i++) y[i] = a + b * x[i];
   return y;
+}
+/** How big a video is, by how much of them it shows. */
+export const FILMS: Record<Show, [number, number]> = { head: [1080, 1080], bust: [1080, 1080], half: [1080, 1350], whole: [1080, 1920] };
+
+/** The least within r to all sides, on a square. */
+function inner(of: Float32Array, S: number, r: number) {
+  let from = of;
+  for (const step of [1, S]) {
+    const to = new Float32Array(S * S);
+    for (let i = 0; i < S * S; i++) {
+      const at = step === 1 ? i % S : (i / S) | 0;
+      let least = 1;
+      for (let k = Math.max(-r, -at); k <= Math.min(r, S - 1 - at) && least > 0; k += 2) least = Math.min(least, from[i + k * step]);
+      to[i] = least;
+    }
+    from = to;
+  }
+  return from;
 }
 export class PhotoAvatar {
   readonly times: Record<string, number> = {};
@@ -64,6 +84,7 @@ export class PhotoAvatar {
   private kw: any;
   private avatar: any;
   private look?: ArrayBufferView;
+  private others?: boolean;
   private pic!: { rgb: Uint8Array; w: number; h: number };
   private maps!: Maps;
   constructor(private tell: (step: Step, share: number) => void = () => {}) {}
@@ -127,10 +148,7 @@ export class PhotoAvatar {
       await python.catch(() => {
         /* it is thrown below */
       });
-      this.seen = await FaceLandmarker.createFromOptions(
-        await this.watch('mesh files', FilesetResolver.forVisionTasks(runtime('vision').replace(/\/$/, ''))),
-        { baseOptions: { modelAssetBuffer: small.seen!, delegate: 'CPU' }, runningMode: 'IMAGE', numFaces: 1 },
-      );
+      await this.watch('mesh files', this.look_(small.seen!));
       this.py = await python;
     } finally {
       window.fetch = fetch_;
@@ -141,6 +159,16 @@ export class PhotoAvatar {
     this.kw = this.py.load_defaults(new TextDecoder().decode(small.start2), small.start);
     this.times.load = performance.now() - t;
   }
+
+  private async look_(model: Uint8Array) {
+    this.seen = await FaceLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(runtime('vision').replace(/\/$/, '')), {
+      baseOptions: { modelAssetBuffer: model, delegate: 'CPU' },
+      runningMode: 'IMAGE',
+      numFaces: 2,
+    });
+  }
+  /** Keeps nothing in memory that only a film or `packed()` would need: the drawing thread gets the pictures themselves, not a copy. */
+  thrifty = false;
 
   /** The networks think in a thread that is ended afterwards. */
   private crew?: Worker;
@@ -192,7 +220,15 @@ export class PhotoAvatar {
       all[j + 2] = rgb[i + 2];
       all[j + 3] = 255;
     }
-    const face = this.seen.detect(new ImageData(all, w, h)).faceLandmarks?.[0];
+    // the biggest face is the one that will talk; whether there is another person is noted for the first look at a photo
+    const size = (f: { x: number; y: number }[]) => {
+        const X = f.map(p => p.x),
+          Y = f.map(p => p.y);
+        return (Math.max(...X) - Math.min(...X)) * (Math.max(...Y) - Math.min(...Y));
+      },
+      faces = (this.seen.detect(new ImageData(all, w, h)).faceLandmarks ?? []).filter(f => f.length).sort((a, b) => size(b) - size(a)),
+      face = faces[0];
+    this.others ??= faces.length > 1 && size(faces[1]) > 0.3 * size(faces[0]);
     return face?.length ? new Float32Array(face.flatMap(p => [p.x, p.y, p.z])) : null;
   }
 
@@ -269,13 +305,16 @@ export class PhotoAvatar {
       return this.py.array(rgb, 'uint8', [c.height, c.width, 3]);
     };
     this.avatar?.destroy();
-    const first = await pixels(from, (light || !!made) && !own && !open);
+    const room = !this.clear; // whether the room around them stays
+    const first = await pixels(from, room && (light || !!made) && !own && !open);
+    this.others = undefined;
     try {
       this.avatar = this.py.WebAvatar(first, this.kw);
     } catch (e) {
       this.avatar = undefined;
       throw /face/.test(String(e)) ? new Error('face') : e;
     }
+    if (this.clear && !own && !made && this.others) throw new Error('two');
     // Starting the outline tool takes about 600 MB for a moment (measured in Safari's engine); a phone gets it back before the networks come.
     if (navigator.maxTouchPoints > 1 && !own && !made) await this.watch('room', new Promise(ok => setTimeout(ok, 1500)));
     this.from = this.known = undefined;
@@ -369,7 +408,7 @@ export class PhotoAvatar {
       this.norms = undefined;
       this.look = undefined;
       const views = this.avatar.looks(looks(net)) as { big: Uint8Array },
-        seen = await this.person(views.big),
+        seen = room ? await this.person(views.big) : undefined,
         who = seen && this.blurred?.done ? sharper(views.big, seen) : seen;
       if (navigator.maxTouchPoints > 1) this.home(); // the first two networks go before the big one comes
       this.one = (await this.work({
@@ -413,9 +452,139 @@ export class PhotoAvatar {
     const [bytes, w, h] = this.avatar.image().toJs();
     this.pic = { rgb: bytes, w, h };
     this.maps = this.avatar.putback_maps();
+    if (this.clear && this.one) await this.lone(!!open);
     this.times.face = performance.now() - t;
   }
 
+  /** The person alone, in the two face pictures and in the whole photo: for a picture without a background. */
+  private async lone(apart = false) {
+    const one = this.one!;
+    if (one.body) return;
+    // a ready-made person was cut out before: three grey pictures in one, two of the face and one of the whole photo
+    const known = await this.shares?.().catch(() => undefined),
+      { rgb, w, h } = this.pic,
+      [x0, x1, y0, y1] = this.maps.roi,
+      n = 1.5 * Math.max(x1 - x0, y1 - y0),
+      ready: Float32Array[] = [];
+    let sw = 0;
+    if (known) {
+      const shot = await createImageBitmap(known, { colorSpaceConversion: 'none' }),
+        g = new OffscreenCanvas((sw = shot.width), shot.height).getContext('2d')!;
+      g.drawImage(shot, 0, 0);
+      const x = g.getImageData(0, 0, sw, shot.height).data;
+      for (let k = 0; k < 3; k++) ready.push(Float32Array.from({ length: sw * sw }, (_, i) => x[4 * (k * sw * sw + i)] / 255));
+    }
+    const share = ready[2],
+      job = { rgb, w, h, step: 3, ...(share ? { share, sw } : { near: [(x0 + x1 - n) / 2, (y0 + y1 - n) / 2 - 0.08 * n, n] as [number, number, number] }) };
+    let body: Alone;
+    try {
+      body = (await this.work({ alone: job })) as Alone;
+    } catch (e) {
+      if (share || (e as Error).name === 'AbortError') throw e;
+      console.warn('outline', e); // the good network cannot run here: the small finder's answer, along the edges in the picture
+      body = (await this.work({ alone: { ...job, who: await this.person(rgb, w, h) } })) as Alone;
+    }
+    // The two pictures of the face are pieces of the same photo, so it is known for them too, and head and body have the same outline.
+    const { map1, map2, roi } = this.maps,
+      RW = roi[1] - roi[0],
+      RH = roi[3] - roi[2],
+      spot = (x: number, y: number) => {
+        const k = y * RW + x;
+        return [map1[2 * k] + (map2[k] & 31) / 32, map1[2 * k + 1] + (map2[k] >> 5) / 32];
+      },
+      o = spot(0, 0),
+      a = spot(RW - 1, 0),
+      b = spot(0, RH - 1),
+      [ax, ay, bx, by] = [(a[0] - o[0]) / (RW - 1), (a[1] - o[1]) / (RW - 1), (b[0] - o[0]) / (RH - 1), (b[1] - o[1]) / (RH - 1)],
+      d = ax * by - ay * bx,
+      S = 1024,
+      head = new Float32Array(S * S);
+    for (let y = 0, i = 0; y < S; y++)
+      for (let x = 0; x < S; x++, i++) {
+        const u = (x + 0.5) / 2 - 0.5 - o[0],
+          v = (y + 0.5) / 2 - 0.5 - o[1],
+          X = roi[0] + (u * by - v * bx) / d,
+          Y = roi[2] + (v * ax - u * ay) / d,
+          p = Math.floor(X),
+          q = Math.floor(Y);
+        if (p < 0 || q < 0 || p > w - 2 || q > h - 2) continue;
+        const f = X - p,
+          g = Y - q,
+          at = (q * w + p) * 4 + 3,
+          t = body.rgba;
+        head[i] = ((t[at] * (1 - f) + t[at + 4] * f) * (1 - g) + (t[at + 4 * w] * (1 - f) + t[at + 4 * w + 4] * f) * g) / 255;
+      }
+    const photos = [];
+    for (const [k, p] of one.photos.entries()) {
+      const rgb = Uint8Array.from({ length: S * S * 3 }, (_, i) => p[((i / 3) | 0) * 4 + (i % 3)]);
+      // the drawing with the open mouth is a picture of its own, and so is its outline
+      const known = ready[k] ? { share: ready[k], sw } : k && apart ? {} : { share: head.slice(), sw: S, done: true };
+      const { rgba } = (await this.work({ alone: { rgb, w: S, h: S, step: 3, ...known } })) as Alone;
+      if (k && apart) {
+        // it is the same head, so whatever lies well inside of it in the first one is no hole in this one
+        const deep = inner(head, S, 24);
+        for (let i = 0; i < S * S; i++)
+          if (deep[i] > 0.9) {
+            rgba.set(rgb.subarray(3 * i, 3 * i + 3), 4 * i);
+            rgba[4 * i + 3] = 255;
+          }
+      }
+      photos.push(rgba);
+    }
+    if (this.clear === 'half' || this.clear === 'whole') body.joints = await this.joints(this.pic).catch(e => void console.warn('joints', e));
+    this.one = { ...one, photos: photos as Told['photos'], body };
+    this.home();
+    this.cut?.close();
+    this.cut = undefined;
+  }
+  /** Where shoulders, elbows, hips, knees and so on are in the photo. */
+  private async joints({ rgb, w, h }: { rgb: Uint8Array; w: number; h: number }) {
+    const all = new ImageData(w, h);
+    for (let i = 0, j = 0; i < rgb.length; i += 3, j += 4) all.data.set([rgb[i], rgb[i + 1], rgb[i + 2], 255], j);
+    return joints(all);
+  }
+  /** Without a background: how big the canvas is that shows them, see `seen` in light.ts. */
+  /** Without a background: the person cut out of the whole photo. */
+  get alone() {
+    return this.one?.body;
+  }
+  get frame(): { w: number; h: number } | undefined {
+    const b = this.clear && this.one?.body;
+    if (!b) return;
+    const { size } = framed(b, this.clear!, this.maps);
+    return { w: size[0], h: size[1] };
+  }
+  /** Without a background: a picture of them as they stand there before they move, exactly where the canvas has them. */
+  async still(type = 'image/webp'): Promise<Blob | undefined> {
+    const b = this.clear && this.one?.body;
+    if (!b) return;
+    const { box, size, cut } = framed(b, this.clear!, this.maps),
+      k = Math.min(1, 1100 / size[1]),
+      W = Math.round(size[0] * k),
+      H = Math.round(size[1] * k),
+      all = new OffscreenCanvas(b.w, b.h),
+      c = new OffscreenCanvas(W, H),
+      g = c.getContext('2d')!;
+    all.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(b.rgba.buffer, b.rgba.byteOffset, b.rgba.length) as Uint8ClampedArray<ArrayBuffer>, b.w, b.h), 0, 0);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(all, (-box[0] * W) / box[2], (-box[1] * H) / box[3], (b.w * W) / box[2], (b.h * H) / box[3]);
+    // they fade out where the photo ends
+    g.globalCompositeOperation = 'destination-in';
+    for (const [share, x, y] of [
+      [cut.bottom, 0, 1],
+      [cut.left, -1, 0],
+      [cut.right, 1, 0],
+    ]) {
+      if (!share) continue;
+      const p = y ? g.createLinearGradient(0, H, 0, H * (1 - share)) : g.createLinearGradient(x < 0 ? 0 : W, 0, x < 0 ? W * share : W * (1 - share), 0);
+      for (let i = 0; i <= 8; i++) p.addColorStop(i / 8, `rgba(0,0,0,${(i / 8) ** 2 * (3 - i / 4)})`);
+      g.fillStyle = p;
+      g.fillRect(0, 0, W, H);
+    }
+    return c.convertToBlob({ type, quality: 0.86 });
+  }
+  /** Without a background: what a video of them is drawn onto, `w` x `h`, with the place where they stand. Black if nobody says. */
+  ground?: (w: number, h: number) => Promise<{ ground: ImageBitmap; at: [number, number, number, number] }>;
   /** All that was worked out about a photo of one's own, for keeping it. */
   get made(): Made | undefined {
     return this.quick && this.one && this.known ? { a: this.known.a, told: this.one } : undefined;
@@ -479,11 +648,14 @@ export class PhotoAvatar {
       if (stop?.aborted) throw new DOMException('stopped', 'AbortError');
       this.drawing = share => this.tell('draw', share);
       this.drawing(0);
+      const size = this.clear && this.one?.body && FILMS[this.clear],
+        scene = size && this.ground ? await this.ground(...size) : undefined;
       return new Blob(
         [
           await this.work({
             film: {
               ...plan,
+              scene: size && { size, show: this.clear, ...scene },
               soft: this.soft,
               one: this.one,
               twice: this.fifty,
@@ -539,10 +711,21 @@ export class PhotoAvatar {
   /** What a conversation needs of it. */
   private one?: Told;
   private norms?: Float32Array[];
+  /** Without a background, see `Options.clear`. */
+  clear?: Show;
+  /** Where somebody ready-made was already cut out, if that is known. */
+  shares?: () => Promise<Blob | undefined>;
   live(canvas: OffscreenCanvas, light: boolean, lean = light) {
+    const one = this.one,
+      give =
+        this.thrifty && one
+          ? [...new Set([...Object.values(one.maps), ...one.photos, ...(one.body ? [one.body.rgba] : []), ...Object.values(one.plate ?? {})].map(x => x.buffer as ArrayBuffer))].filter(b => b.byteLength)
+          : [];
+    if (give.length) this.one = undefined;
     return {
       plan: this.py.Live(this.avatar),
-      stage: { canvas, look: this.look, pic: this.pic, maps: this.maps, light, lean, one: this.one, norms: this.norms },
+      give,
+      stage: { canvas, look: this.look, pic: this.pic, maps: this.maps, light, lean, one, norms: this.norms, clear: this.clear },
     };
   }
   plan?: { n: number; kp_s: Float32Array; kp_d: Float32Array };

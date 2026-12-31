@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>All of somebody, on any background</title>
+    <link rel="stylesheet" href="look.css" />
+    <style>
+      #stage {
+        height: 60vh;
+        border-radius: 28px;
+        overflow: hidden;
+        background: linear-gradient(#ff9a76, #ffd9a0);
+        transition: background 0.3s;
+      }
+      #ground {
+        width: 72px;
+        height: 50px;
+        padding: 6px;
+      }
+      p {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>All of somebody, on any background</h1>
+    <div id="stage"></div>
+    <p>
+      <select id="size" aria-label="How much of them">
+        <option value="bust">Headshot</option>
+        <option value="half">Half body</option>
+        <option value="whole" selected>Full body</option>
+      </select>
+      <select id="who" aria-label="Who"></select>
+      <input id="ground" type="color" value="#7fb2ff" aria-label="Background" />
+    </p>
+    <p><input id="photo" type="file" accept="image/*" aria-label="Your own photo, from head to toe" /></p>
+    <p><button id="speak">Speak</button></p>
+    <p id="news" role="status"></p>
+    <script type="module">
+      import { characters, createAvatar } from '/src/index.ts';
+      const $ = id => document.getElementById(id),
+        stage = $('stage'),
+        told = e => ($('news').textContent = e.message);
+      let photo;
+      $('who').append(...characters.map(c => new Option(c.name, c.id)));
+      $('news').textContent = 'One moment…';
+      // `clear` leaves the background out: whatever is behind the element on your page shows through.
+      const avatar = await createAvatar(stage, { character: 'mara', clear: true, show: 'whole' }).catch(told);
+      if (avatar.appear) {
+        $('news').textContent = '';
+        await avatar.appear();
+        const change = () => avatar.change({ show: $('size').value, ...(photo ? { photo, keep: `${photo.name} ${photo.size}` } : { character: $('who').value }) }).catch(told);
+        $('size').onchange = change;
+        $('who').onchange = () => ((photo = undefined), change());
+        $('photo').onchange = e => ((photo = e.target.files[0]), change());
+        $('ground').oninput = e => (stage.style.background = e.target.value);
+        $('speak').onclick = () => avatar.speak('Look, all of me! And you decide what is behind me.').catch(told);
+      }
+    </script>
+  </body>
+</html>

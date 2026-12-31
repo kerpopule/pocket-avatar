@@ -6,10 +6,11 @@ import type * as Ort from 'onnxruntime-web/webgpu';
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import { Drawer } from './draw';
 import { Quick, type Meta } from './quick';
-import { LIDS, STEADY, Light, twice, type Pack, type Told } from './light';
+import { LIDS, STEADY, Light, twice, type Pack, type Show, type Told } from './light';
 import { about, file, FILES, FPS, type Feeds, type Maps, type Name, type Own } from './files';
 import { runtime } from './run';
-import { plate } from './plate';
+import { plate, grow, edge } from './plate';
+import { alone, filled, sized, type Alone } from './alone';
 
 export type Film = {
   n: number;
@@ -24,6 +25,8 @@ export type Film = {
   one?: Told;
   bare?: boolean;
   twice?: boolean | number;
+  /** Without their background: how big the film is, how much of them it shows, what is behind them, and where in it they stand. */
+  scene?: { size: [number, number]; show: Show; ground?: ImageBitmap; at?: [number, number, number, number] };
 };
 export type Stage = {
   canvas: OffscreenCanvas;
@@ -35,6 +38,7 @@ export type Stage = {
   own?: Own;
   one?: Told;
   norms?: Float32Array[];
+  clear?: Show; // without a background, and only there when asked for: how much of them
 };
 export type Pictures = { from: number; n: number; kp_s: Float32Array; kp_d: Float32Array };
 export type Do =
@@ -56,8 +60,11 @@ export type Do =
   | { feel: Float32Array; id: number }
   | { pictures: Pictures; id: number }
   | { zero: number; id: number }
+  | { there: boolean; ms: number; id: number }
   | { act: { kp_cond: Float32Array; aud_cond: Float32Array; seed: number }; id: number }
   | { net: Name; feeds: Feeds; id: number }
+  | { gauge: true; id: number }
+  | { alone: { rgb: Uint8Array; w: number; h: number; step: number; who?: { of: Float32Array; w: number }; share?: Float32Array; sw?: number; near?: [number, number, number]; done?: boolean }; id: number }
   | { look: Float32Array; id: number }
   | {
       teeth: {
@@ -92,13 +99,17 @@ async function net(name: Name) {
   if (name === 'act') return act();
   const way = about(name)[3],
     big = `${name}_` in FILES ? (`${name}_` as Name) : undefined;
-  s = await ort.InferenceSession.create(await file(name, () => {}), {
-    executionProviders: [way === 'cpu' ? 'wasm' : { name: 'webgpu', preferredLayout: way }],
+  // While a photo is learnt, graphics memory is given back at once: a quarter as much at the most, and no slower. Safari's engine gives it back only
+  // when all the work is done, so there the pieces are used again instead (4 GB at the most on an M5, where giving back came to 8).
+  const given = await file(name, () => {});
+  s = await ort.InferenceSession.create(given, {
+    executionProviders: [way === 'cpu' ? 'wasm' : { name: 'webgpu', preferredLayout: way, ...(most === 16384 && { storageBufferCacheMode: SAFARI ? ('bucket' as const) : ('lazyRelease' as const) }) }],
     ...(big && { externalData: [{ path: about(big)[0].split('/').at(-1)!.replace('.data', '.bin'), data: await file(big, () => {}) }] }),
   });
   on.set(name, s!);
   return s!;
 }
+const SAFARI = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg/.test(navigator.userAgent);
 const text = async (name: Name) => JSON.parse(new TextDecoder().decode(await file(name, () => {})));
 /** The motion network: the original one, not the quick copy, which moves less. Its weights travel in 8 bits and are widened here. */
 let plan: { size: number; parts: [number, number, number, number][]; steps: number[][] };
@@ -160,11 +171,88 @@ async function move({ kp_cond, aud_cond, seed }: { kp_cond: Float32Array; aud_co
   }
   return x;
 }
+/** How much of every spot is the person's, by Longpipe (Bhattacharyya, MIT). It sees 768 x 1280 at once; `near` [x, y, side] is where the head is: it gets a
+ * second, closer look, for the hair. If the network cannot run here, the small finder's answer, along the edges in the picture. */
+async function outline(rgb: Uint8Array, w: number, h: number, step: number, who?: { of: Float32Array; w: number }, near?: [number, number, number]): Promise<[Float32Array, number]> {
+  try {
+    for (const [k, s] of on)
+      if (k !== 'outline') {
+        await s.release();
+        on.delete(k);
+      }
+    const s = await net('outline'),
+      W = 768,
+      H = 1280,
+      look = async (rgb: ArrayLike<number>, w: number, h: number, step: number): Promise<[Float32Array, number, number]> => {
+        const k = Math.min(W / w, H / h),
+          a = Math.min(W, Math.round(w * k)),
+          b = Math.min(H, Math.round(h * k)),
+          x = sized(rgb, w, h, a, b, 3, step),
+          y = new Float32Array(3 * W * H),
+          l = (W - a) >> 1,
+          t = (H - b) >> 1;
+        // beside the picture its edge goes on
+        for (let v = 0, i = 0; v < H; v++) {
+          const r = Math.min(b - 1, Math.max(0, v - t)) * a;
+          for (let u = 0; u < W; u++, i++) {
+            const o = 3 * (r + Math.min(a - 1, Math.max(0, u - l)));
+            y[i] = x[o] / 255;
+            y[i + W * H] = x[o + 1] / 255;
+            y[i + 2 * W * H] = x[o + 2] / 255;
+          }
+        }
+        const out = (await s.run({ [s.inputNames[0]]: new ort.Tensor('float32', y, [1, 3, H, W]) }))[s.outputNames[0]].data as Float32Array,
+          share = new Float32Array(a * b);
+        for (let v = 0; v < b; v++) for (let u = 0; u < a; u++) share[v * a + u] = Math.min(1, Math.max(0, out[(v + t) * W + u + l]));
+        filled(x, share, a, b);
+        if (who && !near && share.reduce((p, q) => p + q, 0) < 0.01 * share.length) throw new Error('nobody');
+        return [share, a, b];
+      };
+    let [share, a, b] = await look(rgb, w, h, step);
+    if (near && near[2] < 0.55 * Math.max(w, h)) {
+      const [x0, y0, n] = near.map(Math.round),
+        x1 = Math.max(0, x0),
+        y1 = Math.max(0, y0),
+        cw = Math.min(w, x0 + n) - x1,
+        ch = Math.min(h, y0 + n) - y1;
+      if (cw > 64 && ch > 64) {
+        const part = new Float32Array(cw * ch * 3);
+        for (let v = 0, i = 0; v < ch; v++) for (let u = 0; u < cw; u++) for (let c = 0; c < 3; c++, i++) part[i] = rgb[((y1 + v) * w + x1 + u) * step + c];
+        const [fine, fa, fb] = await look(part, cw, ch, 3),
+          // everything at the size of the photo from here on: the head at its own sharpness, softly joined to the rest
+          full = sized(share, a, b, w, h),
+          big = sized(fine, fa, fb, cw, ch),
+          soft = 0.1 * n;
+        for (let v = 0; v < ch; v++)
+          for (let u = 0; u < cw; u++) {
+            const edge = Math.min(x1 ? u : 1e9, x1 + cw < w ? cw - 1 - u : 1e9, y1 ? v : 1e9, y1 + ch < h ? ch - 1 - v : 1e9),
+              k = Math.min(1, edge / soft),
+              i = (y1 + v) * w + x1 + u;
+            full[i] += (big[v * cw + u] - full[i]) * k * k * (3 - 2 * k);
+          }
+        [share, a, b] = [full, w, h];
+      }
+    }
+    return [share, a];
+  } catch (e) {
+    if (!who) throw e;
+    console.warn('outline', e);
+    const n = 512,
+      g = sized(rgb, w, h, n, n, 3, step),
+      I = new Float32Array(n * n);
+    for (let i = 0; i < I.length; i++) I[i] = (0.3 * g[3 * i] + 0.59 * g[3 * i + 1] + 0.11 * g[3 * i + 2]) / 255;
+    return [edge(I, grow(who.of, who.w, n), 6), n];
+  }
+}
 const point3 = (x: Float32Array, i: number) => new ort.Tensor('float32', x.slice(i * 63, i * 63 + 63), [1, 21, 3]);
 
 onmessage = async ({ data: d }: MessageEvent<Do>) => {
   try {
     if ('zero' in d) zero = d.zero;
+    else if ('there' in d) {
+      there = { from: share(), to: d.there ? 1 : 0, at: performance.now(), ms: d.ms };
+      again?.();
+    }
     else if ('pictures' in d) {
       const { from, n, kp_s, kp_d } = d.pictures;
       for (const i of planned.keys()) if (i >= from || i < from - 200) planned.delete(i);
@@ -172,7 +260,8 @@ onmessage = async ({ data: d }: MessageEvent<Do>) => {
     } else if ('live' in d) {
       if (d.live.one) most = 4096;
       tell({ id: d.id, out: await begin(d.live) });
-    } else if ('feel' in d) {
+    } else if ('gauge' in d) tell({ id: d.id, out: await gauge?.() });
+    else if ('feel' in d) {
       const h = (await (await net('hear')).run({ wav: new ort.Tensor('float32', d.feel, [1, d.feel.length]) })).h50.data as Float32Array,
         n = 80,
         skip = Math.round(d.feel.length / 640 - 0.5) - n,
@@ -180,6 +269,12 @@ onmessage = async ({ data: d }: MessageEvent<Do>) => {
       for (let i = 0; i < n; i++)
         for (let k = 0; k < 512; k++) h25[i * 512 + k] = (h[2 * (skip + i) * 512 + k] + h[(2 * (skip + i) + 1) * 512 + k]) / 2;
       tell({ id: d.id, out: (await (await net('hear2')).run({ h25: new ort.Tensor('float32', h25, [1, n, 512]) })).feat.data });
+    } else if ('alone' in d) {
+      const { rgb, w, h, step, who, share, sw, near, done } = d.alone,
+        of = share ? ([share, sw!] as const) : await outline(rgb, w, h, step, who, near),
+        out: Alone & { share?: Float32Array; sw?: number } = alone(rgb, w, h, ...of, step, done);
+      if (!share) [out.share, out.sw] = of; // the same head again needs no second look
+      tell({ id: d.id, out }, [out.rgba.buffer, ...(out.share ? [out.share.buffer as ArrayBuffer] : [])]);
     } else if ('net' in d) {
       for (const [k, s] of on)
         if (k !== d.net) {
@@ -460,36 +555,87 @@ function between(t: number, out: Float32Array) {
   return true;
 }
 /** A person with a small network of their own is drawn as often as the screen shows a picture, or evenly every second or third time. */
-async function smooth({ canvas, pic, maps, one: who }: Stage, meta?: Meta, bin?: ArrayBuffer) {
+let again: (() => void) | undefined; // drawing goes on
+let there = { from: 0, to: 0, at: 0, ms: 1 };
+const share = () => there.from + (there.to - there.from) * Math.min(1, (performance.now() - there.at) / there.ms);
+let gauge: (() => Promise<unknown>) | undefined;
+async function smooth(stage: Stage, meta?: Meta, bin?: ArrayBuffer) {
+  const { canvas, pic, maps, clear } = stage;
+  let who = stage.one;
+  stage.one = undefined;
   const p = who ? await Light.make(await one()) : await Quick.make(meta!, bin!);
   if (!p) throw new Error('graphics');
   if (who) await (p as Light).person(who);
-  p.stage(canvas, pic, maps);
-  const kp = who ? who.maps.rest.slice() : new Float32Array(63),
+  if (clear && who?.body) (p as Light).stage(canvas, pic, maps, 0, { body: who.body, show: clear });
+  else p.stage(canvas, pic, maps);
+  const own = !!who,
+    kp = who ? who.maps.rest.slice() : new Float32Array(63),
     t: number[] = [];
+  who = undefined; // it is all on the graphics chip now
   for (let i = 0; i < 12; i++) {
     const a = performance.now();
     await p.show(kp);
     t.push(performance.now() - a);
   }
   const each = t.sort((a, b) => a - b)[3];
+  // for looking into it: a picture by itself, many at once, and one where only the body moves (milliseconds)
+  gauge = async () => {
+    const round = async (n: number, f: () => Promise<unknown>, wait: boolean) => {
+      const a = performance.now(),
+        all: Promise<unknown>[] = [];
+      for (let i = 0; i < n; i++) wait ? await f() : all.push(f());
+      const b = performance.now();
+      await Promise.all(all);
+      return [(performance.now() - a) / n, (b - a) / n].map(x => Math.round(x * 100) / 100);
+    };
+    const l = p as Light,
+      q = kp.slice();
+    return { alone: await round(30, () => p.show(q), true), together: await round(30, () => p.show(q), false), body: await round(30, () => l.move?.() ?? Promise.resolve(), true), bodies: await round(30, () => l.move?.() ?? Promise.resolve(), false), turn };
+  };
   await net('stitch');
   let on = 0,
     took = each,
-    step = each > 28 ? 3 : each > 13 ? 2 : 1,
+    // without a background the body moves with every picture of the screen, and a face 30 times a second is enough where 60 would keep the chip busy
+    least = clear && own && each > 4 ? 2 : 1,
+    step = clear && own ? (each > 45 ? 3 : least) : each > 28 ? 3 : each > 13 ? 2 : 1,
     beat = 0,
     before = 0,
     turn = 16.7,
     n = 0,
     sum = 0,
     since = performance.now(),
-    calm = 0;
+    calm = 0,
+    gone = false;
   const tick = (at: number) => {
+    if (clear && own && gone && !there.to) {
+      before = 0;
+      again = () => {
+        again = undefined;
+        requestAnimationFrame(tick);
+      };
+      return;
+    }
     requestAnimationFrame(tick);
     if (before) turn += (Math.min(50, at - before) - turn) * 0.05; // how often the screen shows a picture
     before = at;
     if (turn < 12 && beat++ % 2) return; // 120 a second is more than anyone sees here
-    if ((turn >= 12 && beat++ % step) || on > 1 || !zero) return;
+    const skip = turn >= 12 && !!(beat++ % step);
+    if (skip && clear && own && !gone && on < 2 && zero && (p as Light).move) {
+      const now = share();
+      if (now) {
+        (p as Light).appear(now);
+        void (p as Light).move();
+      }
+    }
+    if (skip || on > 1 || !zero) return;
+    if (clear && own) {
+      const now = share();
+      if (!now && !there.to) {
+        if (gone) return; // nobody to be seen: nothing is drawn
+        gone = true;
+      } else gone = false;
+      (p as Light).appear(now);
+    }
     if (!between((performance.timeOrigin + performance.now() + took + turn / 2 - zero) / 40, kp)) return;
     on++;
     n++;
@@ -503,10 +649,10 @@ async function smooth({ canvas, pic, maps, one: who }: Stage, meta?: Meta, bin?:
     if (a - since > 1000) {
       const mean = sum / Math.max(1, n);
       tell({ pace: { fps: (n / (a - since)) * 1000, each: mean, at: 0, off: 0 } });
-      if (mean > turn * step * 0.9 && step < 3) {
+      if (mean > turn * step * (clear && own ? 1.6 : 0.9) && step < 3) {
         step++;
         calm = 0;
-      } else if (mean < turn * (step - 1) * 0.6 && ++calm > 3) {
+      } else if (step > least && mean < turn * (step - 1) * (clear && own ? 1.2 : 0.6) && ++calm > 3) {
         step--;
         calm = 0;
       }
@@ -520,6 +666,7 @@ async function smooth({ canvas, pic, maps, one: who }: Stage, meta?: Meta, bin?:
 async function begin(stage: Stage) {
   const { canvas, look, pic, maps, light, lean, own, norms } = stage;
   if (stage.one) return smooth(stage);
+  if (stage.clear) throw new Error('nobody to draw');
   if (own) {
     const meta = await text(own);
     if (meta.quick) return smooth(stage, meta, (await file(`${own}_` as Name, () => {})).buffer as ArrayBuffer);
@@ -626,7 +773,8 @@ async function begin(stage: Stage) {
   return { sharp: ways[at] !== 'soft', way: ways[at], each, size: p.size };
 }
 
-async function film({ n, kp_s, kp_d, look, pic, maps, sound, soft, own, one: who, bare, twice: more }: Film) {
+async function film({ n, kp_s, kp_d, look, pic, maps, sound, soft, own, one: who, bare, twice: more, scene }: Film) {
+  if (scene && who?.body) return stood({ n, kp_s, kp_d, pic, maps, sound, one: who, bare, scene } as Film);
   const { rgb, w: W, h: H } = pic,
     frame = new Uint8ClampedArray(W * H * 4);
   for (let i = 0, j = 0; j < frame.length; i += 3, j += 4) {
@@ -710,6 +858,68 @@ async function film({ n, kp_s, kp_d, look, pic, maps, sound, soft, own, one: who
     await next.catch(() => {});
     chunks.close();
     pen.end();
+  }
+}
+
+/** Somebody without their background, on another one: the canvas of a conversation, picture by picture. */
+async function stood({ n, kp_s, kp_d, pic, maps, sound, one: who, bare, scene }: Film) {
+  const {
+      size: [W, H],
+      show,
+      ground,
+      at,
+    } = scene!,
+    canvas = new OffscreenCanvas(16, 16),
+    paper = new OffscreenCanvas(W, H),
+    g = paper.getContext('2d', { willReadFrequently: true })!,
+    light = await Light.make(await one());
+  if (!light) throw new Error('graphics');
+  await light.person(who!);
+  light.stage(canvas, pic, maps, 0, { body: who!.body!, show });
+  light.appear(1);
+  planned.clear();
+  for (let i = 0; i < n; i++) planned.set(i, [kp_s.subarray(i * 63, i * 63 + 63), kp_d.subarray(i * 63, i * 63 + 63)]);
+  const kp = new Float32Array(63),
+    draw = (i: number) => {
+      between(i, kp);
+      void light.show(kp, 1 + i / FPS); // the canvas only holds a picture until the browser takes it, so it is looked at right away
+      if (ground) g.drawImage(ground, 0, 0, W, H);
+      else g.fillRect(0, 0, W, H);
+      const [x, y, w, h] = at ?? [0, 0, W, H];
+      g.drawImage(canvas, x, y, w, h);
+      return g.getImageData(0, 0, W, H).data;
+    };
+  g.imageSmoothingQuality = 'high';
+  draw(0); // the first one also builds the graphics programs
+  let t = performance.now();
+  draw(0);
+  const each = performance.now() - t,
+    every = each * n > 90000 ? 2 : 1,
+    sign = bare ? (p: Uint8Array) => p : mark(W, H),
+    chunks = await tape(W, H);
+  t = performance.now();
+  try {
+    for (let k = 0, i = 0; i < n; i = ++k * every) {
+      const f = new VideoFrame(sign(yuv(draw(i), W, H)), {
+        format: 'I420',
+        colorSpace: { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false },
+        codedWidth: W,
+        codedHeight: H,
+        timestamp: Math.round((i * 1e6) / FPS),
+        duration: Math.round((every * 1e6) / FPS),
+      });
+      chunks.video.encode(f, { keyFrame: k % Math.round((2 * FPS) / every) === 0 });
+      f.close();
+      while (chunks.video.encodeQueueSize > 8) await new Promise(r => setTimeout(r, 1));
+      chunks.check();
+      tell({ share: (i + every) / n });
+    }
+    times.each = (performance.now() - t) / Math.ceil(n / every);
+    return await chunks.end(sound);
+  } finally {
+    chunks.close();
+    light.end();
+    ground?.close();
   }
 }
 
@@ -813,11 +1023,11 @@ async function tape(W: number, H: number) {
 
 /** Writes "Made with AI" into the picture, so that a saved video says it too. */
 function mark(W: number, H: number) {
-  const s = Math.round(H * 0.032),
+  const s = Math.round(Math.min(W, H) * 0.021 * (H > 1.5 * W ? 1.25 : 1)),
     w = Math.round((s * 8.4) / 2) * 2,
     h = Math.round((s * 1.9) / 2) * 2,
-    x0 = Math.round((W - w) / 4) * 2,
-    y0 = Math.round((H * 0.87) / 2) * 2,
+    x0 = Math.round((W * 0.018) / 2) * 2,
+    y0 = Math.round((H * 0.985 - h) / 2) * 2,
     c = new OffscreenCanvas(w, h),
     g = c.getContext('2d')!;
   g.fillStyle = '#000';

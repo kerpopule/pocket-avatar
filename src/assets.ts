@@ -13,10 +13,13 @@ export const MAKERS = {
   ears: 'https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/',
 };
 const page = typeof document !== 'undefined';
+/** Whether what was fetched is put into the browser's store. */
+export let storing = true;
 let base = import.meta.env.VITE_ASSETS || HUB;
 
-/** Loads everything from this folder instead of Hugging Face and jsDelivr. Call it before the first avatar is made. */
-export function useAssets(folder: string) {
+/** Loads everything from this folder instead of Hugging Face and jsDelivr. Call it before the first avatar is made. keep: also in the browser's store; not needed where the folder is on the same computer. */
+export function useAssets(folder: string, keep = true) {
+  storing = keep;
   base = new URL(folder.endsWith('/') ? folder : `${folder}/`, location.href).href;
 }
 export const asset = (path = '') => (page ? new URL(base + path, location.href).href : base + path);
@@ -34,7 +37,7 @@ export function crew(program: string) {
   const far = new URL(program, location.href).origin !== location.origin,
     at = far ? URL.createObjectURL(new Blob([`import ${JSON.stringify(program)};`], { type: 'text/javascript' })) : program;
   const worker = new Worker(at, { type: 'module' });
-  worker.postMessage({ assets: asset() });
+  worker.postMessage({ assets: asset(), storing });
   return worker;
 }
 let known = () => {};
@@ -48,6 +51,7 @@ if (!page)
   addEventListener('message', e => {
     const at = (e.data as { assets?: string } | undefined)?.assets;
     if (at) {
+      storing = (e.data as { storing?: boolean }).storing !== false;
       base = at;
       known();
       e.stopImmediatePropagation();

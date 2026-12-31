@@ -1,5 +1,5 @@
 // Fetches every model, voice, character and runtime into a folder, for a website that should load nothing from anywhere else:
-//   npm run assets -- app/public/files        (about 800 MB)
+//   npm run assets -- app/public/files        (about 1.1 GB)
 //   VITE_ASSETS=./files/ npm run build:app    or, with the library, useAssets('/files/')
 import fs from 'node:fs';
 import path from 'node:path';

@@ -676,7 +676,7 @@ meter {
   height: 24px;
   fill: currentColor;
 }
-.sheet.on > :not(#chat) {
+.sheet.on > :not(#chat, #grab) {
   display: none !important;
 }
 #state {
@@ -942,11 +942,6 @@ summary svg {
   }
   .show .card {
     bottom: 54px;
-  }
-}
-@media (max-width: 759px) {
-  #made-by {
-    right: 56px;
   }
 }
 
@@ -1281,7 +1276,7 @@ summary svg {
   max-height: 66dvh;
   animation: rise 0.38s cubic-bezier(0.2, 0.9, 0.3, 1);
 }
-.sheet.new > :not(#new) {
+.sheet.new > :not(#new, #grab) {
   display: none !important;
 }
 @keyframes rise {
@@ -1403,5 +1398,254 @@ summary svg {
   }
   to {
     visibility: visible;
+  }
+}
+
+/* the panel's handle: down with it, and only the person is on the screen */
+#grab {
+  position: relative;
+  flex: none;
+  align-self: center;
+  width: 120px;
+  min-height: 0;
+  height: 26px;
+  margin: -12px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+#grab::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 9px;
+  width: 42px;
+  height: 5px;
+  margin-left: -21px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.38);
+}
+.sheet {
+  transition:
+    transform 0.32s cubic-bezier(0.2, 0.9, 0.3, 1),
+    background 0.3s,
+    border-color 0.3s;
+}
+.pull .sheet {
+  transition: none;
+}
+.sheet > * {
+  transition: opacity 0.25s;
+}
+.low .sheet {
+  transform: translateY(calc(100% - 30px));
+  background: transparent;
+  border-color: transparent;
+  animation: none;
+}
+.low .sheet > :not(#grab) {
+  opacity: 0;
+}
+.low header,
+.low #news:not(:has(button)) {
+  opacity: 0;
+  pointer-events: none;
+}
+.low #grab {
+  width: 100%;
+  height: 34px;
+  z-index: 1;
+}
+.low #grab::before {
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.5);
+  animation: faint 0.8s 2.5s both;
+}
+@keyframes faint {
+  to {
+    opacity: 0.35;
+  }
+}
+header,
+#news {
+  transition: opacity 0.3s;
+}
+#made-by {
+  left: 12px;
+  right: auto;
+  bottom: 36px;
+  padding: 2px 8px;
+  background: rgba(10, 13, 22, 0.5);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+/* The same words are inside a finished video, in its lowest strip: here that strip is cut off, and the small ones above are enough. */
+.show > #made {
+  transform: scale(1.0753);
+  transform-origin: 50% 0;
+  clip-path: inset(0 3.5% 7% 3.5%);
+}
+@media (min-width: 760px) {
+  .show > #made {
+    clip-path: inset(0 3.5% 7% 3.5% round 26px);
+  }
+  #made-by {
+    left: max(12px, calc(50% - min(50%, 50dvh - 50px) + 12px));
+    bottom: 26px;
+  }
+  .show.cut #made-by {
+    left: 12px;
+  }
+  .low .sheet {
+    transform: translateY(calc(100% + 16px - 40px));
+  }
+  .low .show {
+    inset: 16px;
+  }
+  .low .show > :is(canvas, img, #made, #quietly) {
+    width: min(100%, calc(100dvh - 32px));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet,
+  .sheet > * {
+    transition: none;
+  }
+}
+
+/* how much of somebody is seen, and what is behind them */
+#ground {
+  position: absolute;
+  inset: 0;
+  display: none;
+}
+.cut #ground {
+  display: block;
+}
+#shade {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0));
+}
+.show.cut > #still,
+.show.cut > #alive {
+  position: absolute;
+  inset: auto;
+  aspect-ratio: auto;
+  max-width: none;
+  object-fit: fill;
+  border-radius: 0;
+}
+.seg {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.seg button {
+  flex: 1;
+  min-height: 40px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 11px;
+  background: none;
+  color: var(--ink-2);
+  font-size: 15px;
+  white-space: nowrap;
+}
+.seg button[aria-checked='true'] {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+#ground-say {
+  margin: 12px 0 6px;
+  font-size: 15px;
+  color: var(--ink-2);
+}
+#ground-say b {
+  color: var(--ink);
+  font-weight: 600;
+}
+#grounds {
+  display: flex;
+  gap: 10px;
+  margin: 0 -16px 14px;
+  padding: 4px 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#grounds button {
+  flex: 0 0 44px;
+  display: grid;
+  place-items: center;
+  height: 44px;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+}
+#grounds button[aria-checked='true'] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+#grounds svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#grounds .has svg {
+  display: none;
+}
+#view-note {
+  margin: 0 0 14px;
+}
+#view-note button {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: inherit;
+}
+@media (min-width: 760px) {
+  .show.cut {
+    display: block;
+    border-radius: 28px;
+  }
+}
+.show > #still.tall {
+  object-position: 50% 0;
+}
+.show.cut:has(> #made:not([hidden])) > #ground {
+  filter: brightness(0.3);
+}
+.show.cut:has(> #made:not([hidden])) > :is(#still, #alive, #shade) {
+  visibility: hidden;
+}
+.show.cut > #made {
+  z-index: 1;
+  transform: none;
+  clip-path: none !important;
+  object-fit: contain;
+  object-position: 50% 50%;
+}
+@media (max-width: 759px) {
+  .show.cut > #made {
+    height: calc(100% - 26px);
+  }
+}
+@media (min-width: 760px) {
+  .show.cut > #made {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    aspect-ratio: auto;
+    border-radius: 28px;
   }
 }

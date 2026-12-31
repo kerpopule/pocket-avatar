@@ -6,15 +6,17 @@ import type { Told } from './photo/light';
 import type { Feeds } from './photo/files';
 /** a: what the movement network said about the photo; told: what the light painter draws from. */
 export type Made = { a: Feeds; told: Told };
-export type Keep = { keep: Made; id: string } | { get: string };
-export type Kept = { size: number } | { made?: Made } | { failed: string; name: string };
-/** Another number when the painter or the reader changes: older faces are then made again from their photo. */
-const MADE = 1;
+export type Keep = { keep: Made; id: string } | { get: string } | { pack: Made } | { open: Blob };
+export type Kept = { size: number } | { made?: Made } | { packed: Blob } | { failed: string; name: string };
+/** Another number when the painter or the reader changes: older faces are then made again from their photo. 1 had no body yet, the rest is the same. */
+const MADE = 2,
+  FINE = [1, 2];
 type Packed = {
   made: number;
   a: Feeds;
   maps: Record<string, { n: number; whole?: Float32Array; half?: ArrayBuffer; eight?: ArrayBuffer; low?: number[]; step?: number[] }>;
   pictures: Record<string, ArrayBuffer>;
+  body?: { w: number; h: number; joints?: Float32Array };
 };
 const EIGHT = ['tex', 'tex2', 'low', 'low2', 'mouths'],
   HALF = (globalThis as any).Float16Array as
@@ -25,15 +27,15 @@ const zip = (b: BufferSource, way: 'in' | 'out') =>
     new Blob([b]).stream().pipeThrough(way === 'in' ? new CompressionStream('gzip') : new DecompressionStream('gzip')),
   ).arrayBuffer();
 /** Colours as a JPEG, and what lies in the fourth channel by itself: a browser would mix the two. */
-async function picture(x: Uint8Array, side: number, fourth: boolean): Promise<[ArrayBuffer, ArrayBuffer?]> {
-  const all = new ImageData(side, side),
-    a = new Uint8Array(side * side);
+async function picture(x: Uint8Array, side: number, fourth: boolean, high = side): Promise<[ArrayBuffer, ArrayBuffer?]> {
+  const all = new ImageData(side, high),
+    a = new Uint8Array(side * high);
   all.data.set(x);
   for (let i = 0; i < a.length; i++) {
     a[i] = all.data[4 * i + 3];
     all.data[4 * i + 3] = 255;
   }
-  const c = new OffscreenCanvas(side, side);
+  const c = new OffscreenCanvas(side, high);
   c.getContext('2d')!.putImageData(all, 0, 0);
   return [await (await c.convertToBlob({ type: 'image/jpeg', quality: 0.96 })).arrayBuffer(), fourth ? await zip(a, 'in') : undefined];
 }
@@ -76,13 +78,14 @@ async function pack({ a, told }: Made): Promise<Packed> {
     } else maps[k] = n > 4096 && HALF ? { n, half: new HALF(x).buffer } : { n, whole: x };
   }
   const pictures: Packed['pictures'] = {},
-    put = async (k: string, x: Uint8Array, side: number, fourth: boolean) => {
-      const [b, f] = await picture(x, side, fourth);
+    put = async (k: string, x: Uint8Array, side: number, fourth: boolean, high = side) => {
+      const [b, f] = await picture(x, side, fourth, high);
       pictures[k] = b;
       if (f) pictures[`${k}_`] = f;
     };
-  await put('near', told.photos[0], 1024, false);
-  await put('two', told.photos[1], 1024, false);
+  await put('near', told.photos[0], 1024, !!told.body);
+  await put('two', told.photos[1], 1024, !!told.body);
+  if (told.body) await put('body', told.body.rgba, told.body.w, true, told.body.h);
   if (told.plate) {
     await put('behind', told.plate.behind, 1024, true);
     await put('loose', told.plate.loose, 512, true);
@@ -92,6 +95,7 @@ async function pack({ a, told }: Made): Promise<Packed> {
     a: Object.fromEntries(Object.entries(a).map(([k, v]) => [k, { data: Float32Array.from(v.data as Float32Array), shape: v.shape }])),
     maps,
     pictures,
+    body: told.body && { w: told.body.w, h: told.body.h, joints: told.body.joints },
   };
 }
 async function unpack(p: Packed): Promise<Made> {
@@ -112,7 +116,8 @@ async function unpack(p: Packed): Promise<Made> {
     a: p.a,
     told: {
       maps,
-      photos: [await pixels(q.near), await pixels(q.two)],
+      photos: [await pixels(q.near, q.near_), await pixels(q.two, q.two_)],
+      body: p.body && { ...p.body, rgba: await pixels(q.body, q.body_) },
       plate: q.behind && { behind: await pixels(q.behind, q.behind_), loose: await pixels(q.loose, q.loose_) },
     },
   };
@@ -126,22 +131,50 @@ const size = (x: unknown): number =>
         ? Object.values(x).reduce((a: number, v) => a + size(v), 0)
         : 8;
 
+/** One file of it, for a program that keeps it itself: what there is in words, and after it all the numbers. */
+function bundle(p: Packed) {
+  const parts: ArrayBuffer[] = [];
+  let at = 0;
+  const words = JSON.stringify(p, (_, x) => {
+    const f = x instanceof Float32Array,
+      b = f ? (x.buffer.slice(x.byteOffset, x.byteOffset + x.byteLength) as ArrayBuffer) : x instanceof ArrayBuffer ? x : undefined;
+    if (!b) return x;
+    parts.push(b);
+    at += b.byteLength;
+    return { $: f ? 'f' : 'b', at: at - b.byteLength, n: b.byteLength };
+  });
+  const head = new TextEncoder().encode(words);
+  return new Blob([Uint32Array.of(0x31415650, head.length), head, ...parts]);
+}
+async function unbundle(b: Blob): Promise<Packed | undefined> {
+  const all = await b.arrayBuffer(),
+    [mark, n] = new Uint32Array(all, 0, 2);
+  if (mark !== 0x31415650) return;
+  const from = 8 + n;
+  return JSON.parse(new TextDecoder().decode(new Uint8Array(all, 8, n)), (_, x) => {
+    if (!x || typeof x !== 'object' || (x.$ !== 'f' && x.$ !== 'b')) return x;
+    const part = all.slice(from + x.at, from + x.at + x.n);
+    return x.$ === 'f' ? new Float32Array(part) : part;
+  });
+}
+
 self.onmessage = async ({ data }: MessageEvent<Keep>) => {
   try {
     if ('keep' in data) {
       const p = await pack(data.keep);
       await go<void>('readwrite', s => {
-        const r = s('people').getKey(data.id);
+        const r = s('people').getKey(data.id.split('/')[0]);
         r.onsuccess = () => {
           if (r.result !== undefined) s('faces').put(p, data.id);
         };
       }); // not if they were deleted in the meantime
       return postMessage({ size: size(p) } satisfies Kept);
     }
-    const p = await go<Packed | undefined>('readonly', s => s('faces').get(data.get)),
-      made = p?.made === MADE ? await unpack(p) : undefined;
+    if ('pack' in data) return postMessage({ packed: bundle(await pack(data.pack)) } satisfies Kept);
+    const p = 'open' in data ? await unbundle(data.open) : await go<Packed | undefined>('readonly', s => s('faces').get(data.get)),
+      made = p && FINE.includes(p.made) ? await unpack(p) : undefined;
     const move = made
-      ? [...Object.values(made.told.maps), ...made.told.photos, ...Object.values(made.told.plate ?? {})].map(x => x.buffer as ArrayBuffer)
+      ? [...Object.values(made.told.maps), ...made.told.photos, ...Object.values(made.told.plate ?? {}), ...(made.told.body ? [made.told.body.rgba] : [])].map(x => x.buffer as ArrayBuffer)
       : [];
     postMessage({ made } satisfies Kept, { transfer: [...new Set(move)] });
   } catch (e) {

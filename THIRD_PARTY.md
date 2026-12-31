@@ -8,6 +8,8 @@ Pocket Avatar stands on the work of others. All of it may be used commercially (
 | Lip closing (`photo/m/mouth*`) | [callable-lipsync](https://www.npmjs.com/package/callable-lipsync) by Callable | Apache 2.0 | repacked |
 | Enlarging (`photo/m/crisp*`) | [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), realesr-general-x4v3 | BSD 3-Clause | repacked |
 | Person outline (`photo/m/cut.tflite`), face finder | [MediaPipe](https://github.com/google-ai-edge/mediapipe) by Google | Apache 2.0 | no; the usage report to Google is taken out when this project is built |
+| Cutting somebody out (`photo/m/outline-*.onnx`) | [Longpipe](https://huggingface.co/Longpipe/longpipe) by Sam Bhattacharyya, XL portrait | MIT, code and weights | repacked |
+| Where the joints are (`photo/m/bones.task`) | [MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) by Google | Apache 2.0 | no |
 | Ready voices (`speech/`) | [nano-edge-tts](https://huggingface.co/drmhse/nano-edge-tts-standalone) by drmhse with the voices of [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad | Apache 2.0 | stored in half precision; some voices have other names |
 | Reading rules, word lists | [misaki](https://github.com/hexgrad/misaki) by hexgrad, [g2p_en](https://github.com/Kyubyong/g2p) by Kyubyong Park | Apache 2.0 | rules written anew in JavaScript |
 | Tokenizer, tagger | spaCy en_core_web_sm, Explosion AI | MIT | converted |
@@ -39,6 +41,7 @@ The Apache License 2.0 is in [LICENSE](LICENSE). The MPL 2.0 is at https://mozil
 gnm-live-face: Copyright (c) 2026 Chris Cheng
 HeadAudio, TalkingHead: Copyright (c) 2023-2025 Mika Suominen
 ONNX Runtime: Copyright (c) Microsoft Corporation
+Longpipe, code and model weights: Copyright (c) 2026 Sam Bhattacharyya
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

@@ -8,7 +8,7 @@ const ALL = 'avatar-mind-all',
   TRY = 'avatar-mind-try',
   $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 /** Voices, ears, faces and the page itself: what comes along so that nothing needs a connection. */
-const REST = 480e6;
+const REST = 525e6;
 const GOING = 'You can go on using the page. Keep it open; if the connection breaks, it goes on where it stopped.';
 const gb = (n: number) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`);
 const get = (k: string) => {
