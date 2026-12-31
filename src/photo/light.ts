@@ -11,7 +11,7 @@ export type Pack = {
 };
 /** What the reader said about a picture just now: its maps, and the two photos (1024 x 1024 RGBA) everything is bent from. */
 import type { Plate } from './plate';
-import type { Alone } from './alone';
+import { ends, type Alone, type Ends } from './alone';
 import { Stand, type Held } from './stand';
 export type Told = {
   maps: Record<string, Float32Array>;
@@ -80,9 +80,11 @@ type View = {
   photo: number[];
   side: number;
   body: boolean;
-  cut: { left: number; right: number; bottom: number };
+  cut: { sides: Ends; bottom: number };
 };
 /** The person alone (see alone.ts), coming together out of nothing. The head moves; the body stands as in stand.ts. */
+/** How far from the side of the photo somebody who goes on there begins to fade, in widths of the face picture. */
+export const FADE = 0.2;
 const CLEAR = ({ chin = 0.13, back, at, big, roi: [x0, y0, w, h], box: [vx, vy, vw, vh], photo: [pw, ph], side, body, cut }: View) => `
 struct Now { x: f32, y: f32, z: f32, w: f32, turn: vec4f, to: vec4f }
 @group(0) @binding(14) var<uniform> there: Now;
@@ -90,6 +92,18 @@ struct Now { x: f32, y: f32, z: f32, w: f32, turn: vec4f, to: vec4f }
 fn still(q: vec2f) -> vec2f { let d = q * 2.0 - 1.0 - there.turn.zw; return (there.to.xy + vec2f(there.turn.x * d.x - there.turn.y * d.y, there.turn.y * d.x + there.turn.x * d.y)) * 0.5 + 0.5; }
 fn hash(p: vec2f) -> f32 { var q = fract(vec3f(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 fn cloud(p: vec2f) -> f32 { let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2f(1, 0)), u.x), mix(hash(i + vec2f(0, 1)), hash(i + vec2f(1, 1)), u.x), u.y); }
+/** Nothing beyond the photo; and where an arm goes on there, it fades out towards that spot, the rest of the side does not. */
+fn ends(p: vec2f) -> f32 {
+  var k = clamp(p.x + 0.5, 0.0, 1.0) * clamp(${pw}.0 - p.x + 0.5, 0.0, 1.0);
+${[cut.sides.left, cut.sides.right]
+  .map((e, i) =>
+    e
+      ? `  k *= smoothstep(0.0, ${(FADE * side).toFixed(1)}, length(vec2f(max(0.0, ${i ? `${pw}.0 - p.x` : 'p.x'}), max(0.0, max(${e[0]}.0 - p.y, p.y - ${e[1]}.0)))));`
+      : '',
+  )
+  .join('\n')}
+  return k;
+}
 fn theirs(p: vec2f, right: f32) -> vec4f { let q = clamp(p * 0.5 + 0.5, vec2f(0.5 / 1024.0), vec2f(1.0 - 1.0 / 1024.0)); let c = textureSampleLevel(photo, line, vec2f((q.x + right) * 0.5, q.y), 0.0); return vec4f(c.rgb * c.a, c.a); }
 /** The head as it is now, colours times share. */
 fn head(q: vec2f) -> vec4f {
@@ -130,7 +144,7 @@ ${
   var p = vec4f(under.rgb * under.a, under.a); if (k > 0.0) { p = mix(p, head(still(spot_)), k); }
   p *= much_ * ${
     body
-      ? `${cut.bottom ? `(1.0 - smoothstep(${(1 - cut.bottom).toFixed(4)}, 1.0, r0.y))` : '1.0'} * smoothstep(0.0, ${Math.max(1e-4, cut.left).toFixed(4)}, r0.x) * smoothstep(0.0, ${Math.max(1e-4, cut.right).toFixed(4)}, 1.0 - r0.x)`
+      ? `${cut.bottom ? `(1.0 - smoothstep(${(1 - cut.bottom).toFixed(4)}, 1.0, r0.y))` : '1.0'} * ends(full)`
       : '(1.0 - smoothstep(0.80, 0.985, r0.y)) * smoothstep(0.0, 0.05, r0.x) * smoothstep(0.0, 0.05, 1.0 - r0.x)'
   };
   let glow = p.a * front * (0.35 + 0.5 * grain); return vec4f(min(p.rgb + vec3f(0.62, 0.82, 1.0) * glow, vec3f(p.a)), p.a);
@@ -164,7 +178,7 @@ fn face(q: vec2f) -> vec3f {
 
 /** Which part of the photo is shown, and where the person goes on beyond it: there they fade out. */
 function seen({ rgba, w, h, joints: j }: Alone, show: Show, roi: number[], side: number): Pick<View, 'box' | 'body' | 'cut'> {
-  if (show === 'head') return { box: roi, body: false, cut: { left: 0, right: 0, bottom: 0 } };
+  if (show === 'head') return { box: roi, body: false, cut: { sides: {}, bottom: 0 } };
   const on = (x: number, y: number) => rgba[4 * (y * w + x) + 3] > 40;
   let top = 0;
   const row = (y: number) => {
@@ -202,8 +216,7 @@ function seen({ rgba, w, h, joints: j }: Alone, show: Show, roi: number[], side:
     // who is shown down to the lower edge of a picture ends there, sharp; the canvas is laid a little below that edge
     cut: {
       bottom: more && show === 'whole' ? Math.min(0.3, (0.22 * side) / (y1 - y0)) : 0,
-      left: left < 3 ? (0.26 * side) / (x1 - x0) : 0,
-      right: right > w - 4 ? (0.26 * side) / (x1 - x0) : 0,
+      sides: ends({ rgba, w, h }),
     },
   };
 }

@@ -6,7 +6,7 @@ import nets_worker_ from './nets.worker.ts?worker&url';
 import { FaceLandmarker, FilesetResolver, ImageSegmenter, } from '@mediapipe/tasks-vision';
 import { halo, sharper, type Halo } from './halo';
 import { joints } from './frame';
-import { framed, looks, type Pack, type Show, type Told } from './light';
+import { FADE, framed, looks, type Pack, type Show, type Told } from './light';
 import {
   about,
   file,
@@ -558,25 +558,28 @@ export class PhotoAvatar {
   async still(type = 'image/webp'): Promise<Blob | undefined> {
     const b = this.clear && this.one?.body;
     if (!b) return;
-    const { box, size, cut } = framed(b, this.clear!, this.maps),
+    const { box, size, cut, side } = framed(b, this.clear!, this.maps),
       k = Math.min(1, 1100 / size[1]),
       W = Math.round(size[0] * k),
       H = Math.round(size[1] * k),
       all = new OffscreenCanvas(b.w, b.h),
       c = new OffscreenCanvas(W, H),
       g = c.getContext('2d')!;
-    all.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(b.rgba.buffer, b.rgba.byteOffset, b.rgba.length) as Uint8ClampedArray<ArrayBuffer>, b.w, b.h), 0, 0);
+    const own = new Uint8ClampedArray(b.rgba),
+      reach = FADE * side;
+    for (const [e, right] of [[cut.sides.left, false], [cut.sides.right, true]] as const)
+      if (e)
+        for (let y = 0; y < b.h; y++)
+          for (let q = 0; q < Math.min(b.w, reach); q++) {
+            const t = Math.min(1, Math.hypot(q + 0.5, Math.max(0, e[0] - y, y - e[1])) / reach);
+            own[4 * (y * b.w + (right ? b.w - 1 - q : q)) + 3] *= t * t * (3 - 2 * t);
+          }
+    all.getContext('2d')!.putImageData(new ImageData(own, b.w, b.h), 0, 0);
     g.imageSmoothingQuality = 'high';
     g.drawImage(all, (-box[0] * W) / box[2], (-box[1] * H) / box[3], (b.w * W) / box[2], (b.h * H) / box[3]);
-    // they fade out where the photo ends
-    g.globalCompositeOperation = 'destination-in';
-    for (const [share, x, y] of [
-      [cut.bottom, 0, 1],
-      [cut.left, -1, 0],
-      [cut.right, 1, 0],
-    ]) {
-      if (!share) continue;
-      const p = y ? g.createLinearGradient(0, H, 0, H * (1 - share)) : g.createLinearGradient(x < 0 ? 0 : W, 0, x < 0 ? W * share : W * (1 - share), 0);
+    if (cut.bottom) {
+      g.globalCompositeOperation = 'destination-in';
+      const p = g.createLinearGradient(0, H, 0, H * (1 - cut.bottom));
       for (let i = 0; i <= 8; i++) p.addColorStop(i / 8, `rgba(0,0,0,${(i / 8) ** 2 * (3 - i / 4)})`);
       g.fillStyle = p;
       g.fillRect(0, 0, W, H);

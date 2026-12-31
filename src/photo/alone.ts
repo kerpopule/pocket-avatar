@@ -9,6 +9,22 @@
  */
 export type Alone = { rgba: Uint8Array<ArrayBuffer>; w: number; h: number; joints?: Float32Array; lower?: number; chin?: number };
 
+/** Where the person goes on beyond the side of the photo: from which row to which. An arm held out to the camera, or shoulders. */
+export type Ends = { left?: [from: number, to: number]; right?: [from: number, to: number] };
+export function ends({ rgba, w, h }: Alone): Ends {
+  const [left, right] = [0, w - 1].map((x): [number, number] | undefined => {
+    let a = h,
+      b = -1;
+    for (let y = 0; y < h; y++)
+      if (rgba[4 * (y * w + x) + 3] > 100) {
+        a = Math.min(a, y);
+        b = y;
+      }
+    return b > a ? [a, b] : undefined;
+  });
+  return { left, right };
+}
+
 /** Another size, by means over the spots it covers, or between them. n values a spot. */
 export function sized(x: ArrayLike<number>, w: number, h: number, W: number, H: number, n = 1, step = n) {
   const y = new Float32Array(W * H * n),
@@ -23,15 +39,18 @@ export function sized(x: ArrayLike<number>, w: number, h: number, W: number, H: 
         const from = (i * a) / A,
           to = ((i + 1) * a) / A,
           l: [number, number, number][] = [];
-        for (let j = Math.floor(from); j < Math.min(a, Math.ceil(to)); j++) l.push([j, (Math.min(to, j + 1) - Math.max(from, j)) / (to - from), 0]);
+        for (let j = Math.floor(from); j < Math.min(a, Math.ceil(to)); j++)
+          l.push([j, (Math.min(to, j + 1) - Math.max(from, j)) / (to - from), 0]);
         return l;
       }),
     X = side(w, W),
     Y = side(h, H),
     row = new Float32Array(W * h * n);
   for (let v = 0; v < h; v++)
-    for (let u = 0, o = v * W * n; u < W; u++, o += n) for (const [j, k] of X[u]) for (let c = 0, a = (v * w + j) * step; c < n; c++) row[o + c] += x[a + c] * k;
-  for (let v = 0; v < H; v++) for (const [j, k] of Y[v]) for (let i = 0, a = j * W * n, o = v * W * n; i < W * n; i++) y[o + i] += row[a + i] * k;
+    for (let u = 0, o = v * W * n; u < W; u++, o += n)
+      for (const [j, k] of X[u]) for (let c = 0, a = (v * w + j) * step; c < n; c++) row[o + c] += x[a + c] * k;
+  for (let v = 0; v < H; v++)
+    for (const [j, k] of Y[v]) for (let i = 0, a = j * W * n, o = v * W * n; i < W * n; i++) y[o + i] += row[a + i] * k;
   return y;
 }
 /** rgb (step values a spot) and the person's share (0 to 1) of every spot: their own colours, 0 to 255. */
@@ -57,7 +76,7 @@ export function colours(rgb: ArrayLike<number>, share: Float32Array, w: number, 
           b[o + c] = B[a + c];
         }
       }
-    for (let turn = Math.max(W, H) <= 32 ? 10 : 2; turn--; )
+    for (let turn = Math.max(W, H) <= 32 ? 10 : 2; turn--;)
       for (let v = 0, i = 0; v < H; v++)
         for (let u = 0; u < W; u++, i++) {
           const a = A[i],
@@ -161,10 +180,83 @@ function trimmed(rgb: ArrayLike<number>, a: Float32Array, w: number, h: number, 
       up += (rgb[step * i + c] - q) * (p - q);
       d += (p - q) ** 2;
     }
-    const know = Math.min(1, Math.max(0, (Math.sqrt(d) - 35) / 45)),
+    const some = Math.min(1, (Math.min(P[0][i], Q[0][i]) - 3) / 60), // a handful of spots says little: without this the cleaning would begin at a straight line
+      know = some * Math.min(1, Math.max(0, (Math.sqrt(d) - 35) / 45)),
       own = Math.min(1, Math.max(0, (up / (d || 1) - 0.08) / 0.55));
     a[i] = Math.min(a[i], 1 - know * (1 - own));
   }
+}
+/** At the lower edge of the photo the network likes to see the end of a shirt. If the same cloth goes on down there, so does the person. */
+function onward(rgb: ArrayLike<number>, a: Float32Array, w: number, h: number, step: number) {
+  const T = Math.round(0.022 * h),
+    R = T >> 1,
+    row = (h - 1 - T) * w;
+  if (R < 2) return;
+  // a strip of the picture just above that edge zone and the zone itself: the mean colour of every column
+  const mean = (from: number) =>
+      Float32Array.from({ length: 3 * w }, (_, i) => {
+        let v = 0;
+        for (let y = 0; y < T; y++) v += rgb[step * ((from + y) * w + ((i / 3) | 0)) + (i % 3)];
+        return v / T;
+      }),
+    up = mean(h - 1 - 2 * T),
+    down = mean(h - T);
+  for (let x = 0; x < w; x++) {
+    // only well inside: the side of an arm runs aslant, and beside it is the room
+    let inside = true,
+      d = [0, 0, 0],
+      n = 0;
+    for (let u = Math.max(0, x - R); inside && u <= Math.min(w - 1, x + R); u++, n++) {
+      inside = a[row + u] > 0.9;
+      for (let c = 0; c < 3; c++) d[c] += up[3 * u + c] - down[3 * u + c];
+    }
+    if (!inside) continue;
+    const same = Math.min(1, (45 - Math.hypot(...d) / n) / 15);
+    for (let i = row + w + x; same > 0 && i < w * h; i += w) a[i] = Math.max(a[i], same);
+  }
+}
+/** Small things that do not touch the person, as a piece of a chair under an arm, belong to the room. A second person is large enough to stay. */
+function together(a: Float32Array, w: number, h: number, least: number) {
+  const k = Math.max(1, Math.ceil(Math.max(w, h) / 512)),
+    n = Math.ceil(w / k),
+    m = Math.ceil(h / k),
+    near = new Float32Array(n * m);
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) if (a[i] > least) near[((y / k) | 0) * n + ((x / k) | 0)] = 1;
+  const own = near.slice();
+  summed(near, n, m, 1); // loose hair a little way off still belongs to them
+  const which = new Int32Array(n * m),
+    todo = new Int32Array(n * m),
+    size = [0];
+  for (let s = 0; s < n * m; s++) {
+    if (which[s] || near[s] < 0.5) continue;
+    let b = 0,
+      sum = 0;
+    which[s] = size.length;
+    todo[b++] = s;
+    for (let q = 0; q < b; q++) {
+      const i = todo[q],
+        u = i % n;
+      sum += own[i];
+      for (const j of [u ? i - 1 : i, u < n - 1 ? i + 1 : i, i >= n ? i - n : i, i < n * m - n ? i + n : i])
+        if (!which[j] && near[j] > 0.5) {
+          which[j] = size.length;
+          todo[b++] = j;
+        }
+    }
+    size.push(sum);
+  }
+  // with the soft rim around them, unless that is the person's
+  const most = 0.03 * Math.max(...size),
+    small = Float32Array.from(which, v => (v && size[v] < most ? 1 : 0));
+  if (!small.includes(1)) return;
+  const large = Float32Array.from(which, v => (size[v] >= most ? 1 : 0));
+  summed(small, n, m, 4);
+  summed(large, n, m, 1);
+  for (let y = 0, i = 0; y < h; y++)
+    for (let x = 0; x < w; x++, i++) {
+      const j = ((y / k) | 0) * n + ((x / k) | 0);
+      if (small[j] > 0.5 && large[j] < 0.5) a[i] = 0;
+    }
 }
 /** share: any size, as wide against high as it likes, 0 to 1. done: it was already gone over. */
 export function alone(rgb: ArrayLike<number>, w: number, h: number, share: Float32Array, sw: number, step = 3, done = false): Alone {
@@ -173,6 +265,9 @@ export function alone(rgb: ArrayLike<number>, w: number, h: number, share: Float
   if (!done) {
     for (let i = 0; i < a.length; i++) a[i] = Math.min(1, Math.max(0, (a[i] - 0.02) / 0.95));
     trimmed(rgb, a, w, h, step);
+    together(a, w, h, 0.5);
+    together(a, w, h, 0.15); // and what is only half there
+    onward(rgb, a, w, h, step);
   }
   const f = colours(rgb, a, w, h, step),
     rgba = new Uint8Array(w * h * 4);
@@ -289,7 +384,8 @@ export function filled(x: Float32Array, share: Float32Array, n: number, m = n): 
     for (let k = 0; k < b; k++) {
       const i = todo[k],
         u = i % n;
-      if (u > 3 && u < n - 4 && !wall[i - 4] && !wall[i + 4] && (i < 4 * n || !wall[i - 4 * n]) && (i >= all - 4 * n || !wall[i + 4 * n])) thick++;
+      if (u > 3 && u < n - 4 && !wall[i - 4] && !wall[i + 4] && (i < 4 * n || !wall[i - 4 * n]) && (i >= all - 4 * n || !wall[i + 4 * n]))
+        thick++;
     }
     if (thick < 0.5 * b) continue;
     // between legs, or under an arm, one often looks at the wall in the shadow: its own colour, only darker or a little lighter. Clothes have a colour of their own.
@@ -297,7 +393,12 @@ export function filled(x: Float32Array, share: Float32Array, n: number, m = n): 
     for (let k = 0; k < b; k++) {
       const i = 3 * todo[k],
         t = (x[i] * mid[0] + x[i + 1] * mid[1] + x[i + 2] * mid[2]) / (mid[0] ** 2 + mid[1] ** 2 + mid[2] ** 2);
-      if (t > 0.35 && t < 1.3 && Math.max(Math.abs(x[i] - t * mid[0]), Math.abs(x[i + 1] - t * mid[1]), Math.abs(x[i + 2] - t * mid[2])) < 9) dark++;
+      if (
+        t > 0.35 &&
+        t < 1.3 &&
+        Math.max(Math.abs(x[i] - t * mid[0]), Math.abs(x[i + 1] - t * mid[1]), Math.abs(x[i + 2] - t * mid[2])) < 9
+      )
+        dark++;
     }
     if (dark > 0.6 * b) continue;
     any = true;
