@@ -18,6 +18,8 @@ import { ARRIVED, openAI, server, type Brain, type Who } from '../src/brains';
 import { credit } from '../src/credit';
 import speaking_ from '../src/speech/worker.ts?worker&url';
 import nano_ from '../src/speech/nano.ts?worker&url';
+import world_ from '../src/speech/world.ts?worker&url';
+import { TEN, TONGUES, tongueOf } from '../src/speech/tongues';
 import READY from '../src/speech/voices.json';
 import type { PhotoAvatar, Step } from '../src/photo/photo';
 import type { PhotoLive } from '../src/photo/live';
@@ -326,10 +328,12 @@ async function main() {
       }
     }
     src ??= picture!;
-    const there = await Object.assign(new Image(), { src }).decode().then(
-      () => true,
-      () => false,
-    );
+    const there = await Object.assign(new Image(), { src })
+      .decode()
+      .then(
+        () => true,
+        () => false,
+      );
     if (!there && as) {
       as = undefined; // without a connection, and never seen before
       src = isMe(id) ? picture! : asset(`people/${id}-big.jpg`);
@@ -352,8 +356,18 @@ async function main() {
   async function wallOf(id: string) {
     const g = chosenGround();
     if (g.inner) return css(g);
-    const u = g.id === 'own' ? await pic('ground') : g.id === 'photo' ? (isMe(id) ? await pic(`${id}/room`) : asset(`people/${id}-room.jpg`)) : undefined;
-    if (u) await Object.assign(new Image(), { src: u }).decode().catch(() => {});
+    const u =
+      g.id === 'own'
+        ? await pic('ground')
+        : g.id === 'photo'
+          ? isMe(id)
+            ? await pic(`${id}/room`)
+            : asset(`people/${id}-room.jpg`)
+          : undefined;
+    if (u)
+      await Object.assign(new Image(), { src: u })
+        .decode()
+        .catch(() => {});
     return u ? `center / cover no-repeat url("${u}")` : 'none';
   }
   /** Puts them where they belong: head and shoulders on the lower edge, a whole person with their feet on the floor. */
@@ -383,13 +397,20 @@ async function main() {
       f = e.frame!,
       at = place(m, f.w, f.h, w, h),
       g = chosenGround(),
-      u = g.inner ? undefined : g.id === 'own' ? await pic('ground') : g.id === 'photo' ? (isMe(who_) ? await pic(`${who_}/room`) : asset(`people/${who_}-room.jpg`)) : undefined,
+      u = g.inner
+        ? undefined
+        : g.id === 'own'
+          ? await pic('ground')
+          : g.id === 'photo'
+            ? isMe(who_)
+              ? await pic(`${who_}/room`)
+              : asset(`people/${who_}-room.jpg`)
+            : undefined,
       img = u ? await createImageBitmap(await (await fetch(u)).blob()).catch(() => undefined) : undefined;
     paint(c.getContext('2d')!, w, h, g, img, m === 'whole' ? at : undefined);
     return { ground: c.transferToImageBitmap(), at };
   }
-  let sizes_: ((id: string) => void) | undefined,
-    grounds_: ((id: string) => void) | undefined;
+  let sizes_: ((id: string) => void) | undefined, grounds_: ((id: string) => void) | undefined;
   /** Draws the choices, and says what somebody's photo does not have. */
   function views() {
     $('view').hidden = inside || !good;
@@ -411,7 +432,11 @@ async function main() {
           if (g.inner) b.style.background = css(g);
           else
             b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${
-              { photo: 'M4 6h16v12H4zM4 16l5-5 4 4 3-3 4 4M15.500 9.500h.01', off: 'M6 18 18 6M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 0 0 0-17Z', own: 'M12 6v12M6 12h12' }[g.id]
+              {
+                photo: 'M4 6h16v12H4zM4 16l5-5 4 4 3-3 4 4M15.500 9.500h.01',
+                off: 'M6 18 18 6M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 0 0 0-17Z',
+                own: 'M12 6v12M6 12h12',
+              }[g.id]
             }"/></svg>`;
         },
       })),
@@ -432,8 +457,12 @@ async function main() {
     note.hidden = !less && behind !== 'off';
     if (less) {
       const b = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Add a photo', onclick: () => another() });
-      note.replaceChildren(`This photo of ${me_()?.name ?? 'yours'} ${sizeOf() === 'half' ? 'ends above the feet' : 'shows only head and shoulders'}. For ${size === 'whole' ? 'full' : 'half'} body, add one that shows ${size === 'whole' ? 'you from head to toe' : 'you down to the hips'}. `, b);
-    } else note.textContent = 'A video cannot be see-through, so it gets a dark background. Green screen can be cut out later in any video app.';
+      note.replaceChildren(
+        `This photo of ${me_()?.name ?? 'yours'} ${sizeOf() === 'half' ? 'ends above the feet' : 'shows only head and shoulders'}. For ${size === 'whole' ? 'full' : 'half'} body, add one that shows ${size === 'whole' ? 'you from head to toe' : 'you down to the hips'}. `,
+        b,
+      );
+    } else
+      note.textContent = 'A video cannot be see-through, so it gets a dark background. Green screen can be cut out later in any video app.';
   }
   let looked = 0;
   /** Another size or another background, at once. */
@@ -493,7 +522,8 @@ async function main() {
   /** Who stands there breathes as soon as the face engine is there; a headshot as it was taken has its quiet film for that. */
   function stirs() {
     const id = who_;
-    if (weak && mode() && isMe(id) && !standing) tell('This phone ran short of memory last time. Reload the page, then pick the background again.');
+    if (weak && mode() && isMe(id) && !standing)
+      tell('This phone ran short of memory last time. Reload the page, then pick the background again.');
     if (weak || asking) return;
     void asked.then(async () => {
       if (id !== who_) return;
@@ -606,7 +636,8 @@ async function main() {
     if (who_ !== id) return;
     views();
     made.pause();
-    made.hidden = true; label.hidden = !alive;
+    made.hidden = true;
+    label.hidden = !alive;
     filmed();
     canvas.style.opacity = '0';
     quietly.hidden = true;
@@ -630,7 +661,7 @@ async function main() {
     speak.textContent = 'Speak';
     const p = PEOPLE[id];
     if (!isOwn(voice)) {
-      voice = p.voice;
+      voice = voiceOf(id);
       voices();
     }
     face!.stop();
@@ -698,17 +729,7 @@ async function main() {
     if (side < 130) return tell('The face is too small in this picture. Come closer, or use a sharper photo.');
     c.width = c.height = Math.max(512, Math.min(1280, Math.round(side)));
     c.getContext('2d')!.imageSmoothingQuality = 'high';
-    c.getContext('2d')!.drawImage(
-      shot,
-      X,
-      Y,
-      side,
-      side,
-      0,
-      0,
-      c.width,
-      c.height,
-    );
+    c.getContext('2d')!.drawImage(shot, X, Y, side, side, 0, 0, c.width, c.height);
     const small = document.createElement('canvas'),
       id = `me-${Date.now().toString(36)}`,
       used = new Set(mine_.map(p => p.name));
@@ -785,7 +806,8 @@ async function main() {
   const newer_ = () => {
     if (new_ && new_.voiced && me_(new_.id)?.made) unfinished();
   };
-  function sheetFor(on: boolean) { if (on) lower(false);
+  function sheetFor(on: boolean) {
+    if (on) lower(false);
     asking = on;
     sheet.classList.toggle('new', on);
     newBox.hidden = !on;
@@ -1050,7 +1072,7 @@ async function main() {
     if (v) {
       if (on) {
         if (speaking) quiet();
-        voice = PEOPLE[who_]?.voice ?? 'af_heart';
+        voice = voiceOf(who_);
       }
       voices();
     } else if (on) await pick('mara');
@@ -1109,6 +1131,7 @@ async function main() {
     if (behind === 'own') behind = 'photo';
     viewed();
     heardBy.clear();
+    if (isOwn(voice)) voice = voiceOf('mara');
     for (const id of Object.keys(roles_)) delete roles_[id];
     try {
       localStorage.removeItem(ROLES);
@@ -1126,7 +1149,8 @@ async function main() {
   let clip: File | undefined,
     clipOf = '';
   /** Who says what in which voice: a video belongs to exactly that. */
-  const scene = () => [who_, voice, mode() ?? '', mode() ? behind + (behind === 'own' ? pics.get('ground') : '') : '', text.value.trim()].join('\n');
+  const scene = () =>
+    [who_, voice, mode() ?? '', mode() ? behind + (behind === 'own' ? pics.get('ground') : '') : '', text.value.trim()].join('\n');
   /** The button for the video: makes it, and saves it once it is there. */
   function filmed() {
     save.hidden = !good && !isMe(who_);
@@ -1222,43 +1246,42 @@ async function main() {
     try {
       if (what === 'body') await bodyOf(e, id);
       else {
-      const shot = await (await fetch(mine)).blob();
-      if (!own_) {
-        if (m) e.shares = () => fetch(asset(`people/${id}-share.webp`)).then(r => (r.ok ? r.blob() : undefined));
-        await e.photo(shot, (await import('../src/photo/files')).own(id));
-      } else if (m && (await kept__(e, `${id}/clear`, shot))) worked = false;
-      else if (
-
-        me_(id)?.made &&
-        (await keep
-          .back(id)
-          .then(async made => {
-            if (made) await e.photo(shot, undefined, undefined, true, made);
-            return !!made;
-          })
-          .catch(error => {
-            console.warn('kept', error);
-            return false;
-          }))
-      ) {
-        worked = !!m; // it was made here before; without a background there is still the cutting out
-      } else {
-        e.clear = undefined; // first with the room around them, which is what is kept
-        await e.photo(shot).catch(async error => {
-          // the light painter first; where it does not run, the big networks
-          if ((error as Error).message === 'face' || mine !== picture) throw error;
-          console.warn('light', error);
-          await e.photo(shot, undefined, undefined, false);
-        });
-        const made = e.made;
-        if (me_(id) && made) await store(id, made); // it was not kept yet, or could not be read
-        e.clear = m;
-        if (m && made) await e.photo(shot, undefined, undefined, true, made);
-      }
-      if (own_ && m && worked && e.made) {
-        void keep.face(`${id}/clear`, e.made).catch(error => console.warn('keep', error));
-        await stands(e, id, ['bust']);
-      }
+        const shot = await (await fetch(mine)).blob();
+        if (!own_) {
+          if (m) e.shares = () => fetch(asset(`people/${id}-share.webp`)).then(r => (r.ok ? r.blob() : undefined));
+          await e.photo(shot, (await import('../src/photo/files')).own(id));
+        } else if (m && (await kept__(e, `${id}/clear`, shot))) worked = false;
+        else if (
+          me_(id)?.made &&
+          (await keep
+            .back(id)
+            .then(async made => {
+              if (made) await e.photo(shot, undefined, undefined, true, made);
+              return !!made;
+            })
+            .catch(error => {
+              console.warn('kept', error);
+              return false;
+            }))
+        ) {
+          worked = !!m; // it was made here before; without a background there is still the cutting out
+        } else {
+          e.clear = undefined; // first with the room around them, which is what is kept
+          await e.photo(shot).catch(async error => {
+            // the light painter first; where it does not run, the big networks
+            if ((error as Error).message === 'face' || mine !== picture) throw error;
+            console.warn('light', error);
+            await e.photo(shot, undefined, undefined, false);
+          });
+          const made = e.made;
+          if (me_(id) && made) await store(id, made); // it was not kept yet, or could not be read
+          e.clear = m;
+          if (m && made) await e.photo(shot, undefined, undefined, true, made);
+        }
+        if (own_ && m && worked && e.made) {
+          void keep.face(`${id}/clear`, e.made).catch(error => console.warn('keep', error));
+          await stands(e, id, ['bust']);
+        }
       }
       if (asking && new_?.id === id) newSay.textContent = 'Your photo is ready. Tap a voice to hear it.';
     } catch (error) {
@@ -1276,7 +1299,12 @@ async function main() {
         void staged(id).then(put => who_ === id && put());
         const next = (ready_ = learnFace());
         void next.then(
-          () => tell(two ? 'There is more than one person in this photo, so only the head is used.' : 'The face is too small in this photo for that, so only the head is used.'),
+          () =>
+            tell(
+              two
+                ? 'There is more than one person in this photo, so only the head is used.'
+                : 'The face is too small in this photo for that, so only the head is used.',
+            ),
           () => {},
         );
         return next;
@@ -1680,8 +1708,27 @@ async function main() {
     who = $('who'),
     speak = $<HTMLButtonElement>('speak'),
     text = $<HTMLTextAreaElement>('text');
-  const VOICES: Record<string, { name: string; group: string; flag: string; line: string }> = READY,
+  const VOICES: Record<string, { name: string; group: string; flag: string; line: string }> = { ...READY },
     GROUPS = { w: 'Women', m: 'Men', b: 'British', a: 'Accents' };
+  for (const [t, { line }] of Object.entries(TONGUES))
+    if (t !== 'en') for (const [v, name] of Object.entries(TEN)) VOICES[`${t}:${v}`] = { name, group: t, flag: '', line };
+  /** The language everybody here speaks; kept for the next visit. */
+  const saidIn = (() => {
+    try {
+      return localStorage.getItem('avatar-language');
+    } catch {
+      return null;
+    }
+  })();
+  let tongue = saidIn && saidIn in TONGUES ? saidIn : 'en';
+  const woman = (v: string) => (v.includes(':') ? v[3] === 'F' : v[1] === 'f');
+  /** The voice a ready-made person has in the language that is chosen: always the same one. */
+  const voiceOf = (id: string) => {
+    const v = PEOPLE[id]?.voice ?? 'af_heart';
+    if (tongue === 'en') return v;
+    const same = Object.keys(PEOPLE).filter(p => woman(PEOPLE[p].voice) === woman(v));
+    return `${tongue}:${woman(v) ? 'F' : 'M'}${(Math.max(0, same.indexOf(id)) % 5) + 1}`;
+  };
   /** "af_heart+am_puck@0.3" is Heart with 30 % Puck. */
   const called = (id: string) =>
     isOwn(id)
@@ -1695,22 +1742,24 @@ async function main() {
     id.includes('+')
       ? `Hi! I'm a bit of ${called(id).replace(' + ', ' and a bit of ')}. You won't find me anywhere else.`
       : VOICES[id].line;
-  let voice = PEOPLE[who_].voice,
+  let voice = voiceOf(who_),
     own: Float32Array | undefined; // own: a recording that is being copied; gone once it is
   const learnt = new Set<string>();
   let speech: Worker | undefined,
-    theirs = false,
+    maker_ = '',
     hear: (t: Tell) => void = () => {};
   const learned = new Map<string, { ok(): void; no(e: Error): void }>();
   const ask = (a: Exclude<Ask, { stop: true } | { forget: string } | { hear: Float32Array }>) => {
-    if (speech && theirs !== isOwn(a.voice)) {
+    const by = isOwn(a.voice) ? 'own' : tongueOf(a.voice) === 'en' ? 'nano' : 'world',
+      theirs = by === 'own';
+    if (speech && maker_ !== by) {
       speech.terminate();
       speech = undefined;
       learnt.clear();
     } // one voice engine at a time: memory
     if (!speech) {
-      theirs = isOwn(a.voice);
-      speech = theirs ? crew(speaking_) : crew(nano_);
+      maker_ = by;
+      speech = crew(theirs ? speaking_ : by === 'world' ? world_ : nano_);
       speech.onmessage = ({ data }: MessageEvent<Tell>) => {
         if ('share' in data) {
           parts_.voice = data.share;
@@ -1815,6 +1864,51 @@ async function main() {
   }
   let group = 'w',
     mixing = false;
+  const tongues = $<HTMLSelectElement>('tongue');
+  tongues.disabled = true;
+  tongues.append(...Object.entries(TONGUES).map(([id, t]) => new Option(id === 'en' ? t.own : `${t.own} · ${t.name}`, id)));
+  /** Everybody speaks, understands and answers in this language from now on. */
+  tongues.onchange = () => {
+    if (speaking) quiet();
+    const last = TONGUES[tongue].line;
+    tongue = tongues.value;
+    try {
+      localStorage.setItem('avatar-language', tongue);
+    } catch {
+      /* Then it is only for this visit. */
+    }
+    for (const r of [...Object.values(roles_), ...mine_]) delete r.hi; // they said hello in the other language
+    mixing = false;
+    const before = isOwn(voice) ? 'af_heart' : voice;
+    voice = isMe(who_)
+      ? tongue === 'en'
+        ? woman(before)
+          ? 'af_heart'
+          : 'am_michael'
+        : `${tongue}:${woman(before) ? 'F1' : 'M1'}`
+      : voiceOf(who_);
+    if (!text.value.trim() || text.value === last || text.value === text.defaultValue)
+      text.value = tongue === 'en' ? text.defaultValue : TONGUES[tongue].line;
+    text.lang = tongue;
+    speakAs(voice);
+  };
+  /** Somebody whose browser speaks another of the languages hears about it once. */
+  const theirs_ = (navigator.languages ?? [navigator.language]).map(l => l.slice(0, 2).toLowerCase())[0];
+  if (theirs_ !== 'en' && theirs_ in TONGUES && tongue === 'en' && !saidIn)
+    setTimeout(() => {
+      if (news.textContent || speaking || ear) return;
+      const b = Object.assign(document.createElement('button'), {
+        type: 'button',
+        lang: theirs_,
+        textContent: TONGUES[theirs_].own,
+        onclick: () => {
+          tell();
+          tongues.value = theirs_;
+          tongues.dispatchEvent(new Event('change'));
+        },
+      });
+      news.replaceChildren('🌍 They also speak ', b);
+    }, 1500);
   const MIC_ = $('clone').querySelector('svg')!.outerHTML,
     isPlain = (n: string) => /^My voice( \d+)?$/.test(n);
   /** Another name for a person of one's own. */
@@ -1859,6 +1953,14 @@ async function main() {
     }
   }
   function voices() {
+    tongue = tongueOf(voice); // somebody kept with another language brings it along; a copied voice speaks English
+    const other = tongue !== 'en';
+    if (other) group = tongue;
+    else if (!(group in GROUPS)) group = groupOf(voice) in GROUPS ? groupOf(voice) : 'w';
+    tongues.value = tongue;
+    $('groups').hidden = other;
+    $('tongue-note').hidden = !other;
+    $('lines').hidden = other; // they are English
     choice(
       $('groups'),
       Object.entries(GROUPS).map(([id, label]) => ({
@@ -1917,19 +2019,25 @@ async function main() {
       ['mix-b', b],
     ] as const) {
       const box = $<HTMLSelectElement>(at);
-      if (!box.length)
-        for (const [g, label] of Object.entries(GROUPS)) {
-          const o = Object.assign(document.createElement('optgroup'), { label });
+      if (box.dataset.of !== tongue) {
+        box.dataset.of = tongue;
+        box.replaceChildren();
+        for (const [g, label] of Object.entries(tongue === 'en' ? GROUPS : { [tongue]: TONGUES[tongue].own })) {
+          const o = Object.assign(document.createElement('optgroup'), {
+            label,
+          });
           for (const [id, v] of Object.entries(VOICES)) if (v.group === g) o.append(new Option(v.name, id));
           box.append(o);
         }
+      }
       box.value = now;
     }
     $<HTMLInputElement>('mix-much').value = much;
   }
   const any = (not = '') => {
     const l = Object.keys(VOICES).filter(v => v !== not);
-    return l[Math.floor(Math.random() * l.length)];
+    const same = l.filter(v => VOICES[v].group === group || (tongue === 'en' && !v.includes(':')));
+    return same[Math.floor(Math.random() * same.length)];
   };
   $('mix').onclick = () => {
     if (mixing) {
@@ -1937,7 +2045,7 @@ async function main() {
       if (voice.includes('+')) voice = voice.split('+')[0];
       return voices();
     }
-    const a = isOwn(voice) ? 'af_heart' : voice.split('+')[0];
+    const a = isOwn(voice) ? voiceOf(who_) : voice.split('+')[0];
     mixing = true;
     speakAs(`${a}+${any(a)}@0.5`);
   };
@@ -2544,7 +2652,8 @@ async function main() {
       );
   }
   let tired = 0; // the brain sleeps in when nobody talks for a while
-  function hangUp(why?: string, again = 'Try again') { lower(false);
+  function hangUp(why?: string, again = 'Try again') {
+    lower(false);
     visit++;
     thinking?.abort();
     thinking = undefined;
@@ -2617,10 +2726,14 @@ async function main() {
     const deaf = (why: string) => {
       if (mine === visit) hangUp(`I cannot hear you on this device right now. Try again. (${why.slice(0, 90)}, ${__BUILD__})`);
     };
-    ears(part => {
-      parts_.ears = part;
-      idle();
-    }, deaf);
+    ears(
+      part => {
+        parts_.ears = part;
+        idle();
+      },
+      deaf,
+      tongue,
+    );
     try {
       await Promise.race([ctx!.resume(), wait(3)]);
       if (mine !== visit) {
@@ -2721,7 +2834,7 @@ async function main() {
   async function greet(mine: number) {
     if (speaking || thinking || past.length || you.textContent) return idle(); // they began to talk while the face was waking up
     const r = role_(),
-      hi = !r.role ? GREET : (r.hi ?? (await hail()) ?? GREET);
+      hi = !r.role ? (tongue === 'en' ? GREET : TONGUES[tongue].line) : (r.hi ?? (await hail()) ?? GREET);
     if (mine !== visit) return;
     if (speaking || thinking || past.length || you.textContent) return idle();
     if (hi !== GREET) past.push({ q: 'Hello!', a: hi });
@@ -2740,7 +2853,11 @@ async function main() {
     const n = me_(id)?.name;
     return n && !/^Me( \d+)?$/.test(n) ? n : '';
   };
-  const self = (): Who => ({ name: PEOPLE[who_]?.name ?? (named() || 'Me'), ...(role_().role ? { role: role_().role } : {}) });
+  const self = (): Who => ({
+    name: PEOPLE[who_]?.name ?? (named() || 'Me'),
+    ...(role_().role ? { role: role_().role } : {}),
+    ...(tongue !== 'en' ? { language: TONGUES[tongue].name } : {}),
+  });
   function setRole(id: string, r: keep.Role) {
     const p = me_(id);
     if (p) {
@@ -2886,7 +3003,11 @@ async function main() {
       if (news.textContent === 'Back to normal.') tell();
     }, 2500);
   };
-  const plain = (t: string) => t.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [];
+  /** The words of a sentence. Japanese puts no spaces between them, so there it is each pair of signs. */
+  const plain = (t: string) =>
+    (t.toLowerCase().match(/[\p{L}\p{M}\p{N}']+/gu) ?? []).flatMap(w =>
+      /[\u3040-\u30ff\u4e00-\u9fff]/.test(w) && w.length > 2 ? Array.from({ length: w.length - 1 }, (_, i) => w.slice(i, i + 2)) : w,
+    );
   function heard(q: string) {
     if (!q) {
       alive?.react('rest');
@@ -3091,14 +3212,24 @@ async function main() {
         }
       });
     for (const id of Object.keys(PEOPLE))
-      for (const f of ['.jpg', '-big.jpg', '-idle.mp4', '-share.webp', '-bust.webp', '-half.webp', '-whole.webp', '-whole.jpg', '-room.jpg'].map(x => id + x))
+      for (const f of [
+        '.jpg',
+        '-big.jpg',
+        '-idle.mp4',
+        '-share.webp',
+        '-bust.webp',
+        '-half.webp',
+        '-whole.webp',
+        '-whole.jpg',
+        '-room.jpg',
+      ].map(x => id + x))
         jobs.push(() =>
           fetch(asset(`people/${f}`)).then(a => {
             if (!a.ok) throw new Error(`load ${f}`);
             return a.arrayBuffer();
           }),
         );
-    for (const id of Object.keys(VOICES)) jobs.push(() => fetch(asset(`say/${id}.m4a`)).then(a => a.arrayBuffer()));
+    for (const id of Object.keys(READY)) jobs.push(() => fetch(asset(`say/${id}.m4a`)).then(a => a.arrayBuffer()));
     /** One that fails is asked for again. */
     const again = async <T>(j: () => Promise<T>): Promise<T> => {
       for (let turn = 0; ; turn++) {
@@ -3130,6 +3261,7 @@ async function main() {
           if (p === 1) ok();
         },
         w => no(new Error(w)),
+        tongue,
       );
       stop.addEventListener('abort', () => no(new DOMException('stopped', 'AbortError')), { once: true });
     });
@@ -3276,7 +3408,7 @@ async function main() {
         if (good && !isMe(who_)) void facing().catch(() => {});
       }); // so that it is there when they are to speak
     if (isOwn(id)) return void introduce(isPlain(called(id)) ? 'Hello! This is my own voice.' : `Hello! This is ${called(id)} speaking.`);
-    if (id.includes('+')) return void introduce(hello(id)); // a mix is made on the spot
+    if (id.includes('+') || id.includes(':')) return void introduce(hello(id)); // a mix and the other languages are made on the spot
     if (typeof WebAssembly === 'undefined') return tell(STRICT);
     const mine = ++job;
     speaking = sampling = true;
@@ -3478,8 +3610,24 @@ async function main() {
       begin = (e: TouchEvent) => {
         const t = e.target as Element;
         way = '';
-        if (e.touches.length > 1 || !hide() || document.documentElement.classList.contains('in') || t.closest('input, textarea, select, .i, .card')) return;
-        for (let b: Element | null = t; b && b !== sheet && b !== show_; b = b.parentElement) if (b.scrollTop > 0 || b.scrollWidth > b.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(b).overflowX) && !down && b.id !== 'scroll' && b.id !== 'chat' && b.id !== 'new-here') return;
+        if (
+          e.touches.length > 1 ||
+          !hide() ||
+          document.documentElement.classList.contains('in') ||
+          t.closest('input, textarea, select, .i, .card')
+        )
+          return;
+        for (let b: Element | null = t; b && b !== sheet && b !== show_; b = b.parentElement)
+          if (
+            b.scrollTop > 0 ||
+            (b.scrollWidth > b.clientWidth + 2 &&
+              /auto|scroll/.test(getComputedStyle(b).overflowX) &&
+              !down &&
+              b.id !== 'scroll' &&
+              b.id !== 'chat' &&
+              b.id !== 'new-here')
+          )
+            return;
         way = 'maybe';
         x = e.touches[0].clientX;
         y = e.touches[0].clientY;
@@ -3510,7 +3658,14 @@ async function main() {
         lower(to);
       };
     for (const el of [sheet, show_]) {
-      el.addEventListener('touchstart', e => { if (el === sheet || down) begin(e); else way = ''; }, { passive: true });
+      el.addEventListener(
+        'touchstart',
+        e => {
+          if (el === sheet || down) begin(e);
+          else way = '';
+        },
+        { passive: true },
+      );
       el.addEventListener('touchmove', move, { passive: false });
       el.addEventListener('touchend', end);
       el.addEventListener('touchcancel', end);
@@ -3594,6 +3749,7 @@ async function main() {
     /* Nothing was left unfinished. */
   }
   await pick(first_);
+  tongues.disabled = false; // not before: showing the first person would stop their hello
   if (new_) {
     // the page was closed, or the phone ran out of memory, in the middle of making somebody
     const n = new_;

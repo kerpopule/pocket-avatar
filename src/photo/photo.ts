@@ -3,7 +3,7 @@
 // Adapted from their browser/web/engine.js. Changed: no WebAssembly stack switching; the 3D convolutions of two networks are stored as
 // equal 2D ones, half precision , which Safari needs and all browsers like; networks leave the memory after use.
 import nets_worker_ from './nets.worker.ts?worker&url';
-import { FaceLandmarker, FilesetResolver, ImageSegmenter, } from '@mediapipe/tasks-vision';
+import { FaceLandmarker, FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
 import { halo, sharper, type Halo } from './halo';
 import { joints } from './frame';
 import { FADE, framed, looks, type Pack, type Show, type Told } from './light';
@@ -126,7 +126,7 @@ export class PhotoAvatar {
         PY.map(async f => {
           const from = asset(`photo/py/${f}`),
             r = await fetch(from).catch(() => fetch(from)),
-            to = `/home/pyodide/${f}`;
+            to = `/home/pyodide/${f.replace('-7.', '.')}`;
           if (!r.ok) throw new Error(`load ${f}`);
           const b = new Uint8Array(await r.arrayBuffer());
           py.FS.mkdirTree(to.slice(0, to.lastIndexOf('/')));
@@ -475,7 +475,13 @@ export class PhotoAvatar {
       for (let k = 0; k < 3; k++) ready.push(Float32Array.from({ length: sw * sw }, (_, i) => x[4 * (k * sw * sw + i)] / 255));
     }
     const share = ready[2],
-      job = { rgb, w, h, step: 3, ...(share ? { share, sw } : { near: [(x0 + x1 - n) / 2, (y0 + y1 - n) / 2 - 0.08 * n, n] as [number, number, number] }) };
+      job = {
+        rgb,
+        w,
+        h,
+        step: 3,
+        ...(share ? { share, sw } : { near: [(x0 + x1 - n) / 2, (y0 + y1 - n) / 2 - 0.08 * n, n] as [number, number, number] }),
+      };
     let body: Alone;
     try {
       body = (await this.work({ alone: job })) as Alone;
@@ -531,7 +537,8 @@ export class PhotoAvatar {
       }
       photos.push(rgba);
     }
-    if (this.clear === 'half' || this.clear === 'whole') body.joints = await this.joints(this.pic).catch(e => void console.warn('joints', e));
+    if (this.clear === 'half' || this.clear === 'whole')
+      body.joints = await this.joints(this.pic).catch(e => void console.warn('joints', e));
     this.one = { ...one, photos: photos as Told['photos'], body };
     this.home();
     this.cut?.close();
@@ -567,7 +574,10 @@ export class PhotoAvatar {
       g = c.getContext('2d')!;
     const own = new Uint8ClampedArray(b.rgba),
       reach = FADE * side;
-    for (const [e, right] of [[cut.sides.left, false], [cut.sides.right, true]] as const)
+    for (const [e, right] of [
+      [cut.sides.left, false],
+      [cut.sides.right, true],
+    ] as const)
       if (e)
         for (let y = 0; y < b.h; y++)
           for (let q = 0; q < Math.min(b.w, reach); q++) {
@@ -722,7 +732,13 @@ export class PhotoAvatar {
     const one = this.one,
       give =
         this.thrifty && one
-          ? [...new Set([...Object.values(one.maps), ...one.photos, ...(one.body ? [one.body.rgba] : []), ...Object.values(one.plate ?? {})].map(x => x.buffer as ArrayBuffer))].filter(b => b.byteLength)
+          ? [
+              ...new Set(
+                [...Object.values(one.maps), ...one.photos, ...(one.body ? [one.body.rgba] : []), ...Object.values(one.plate ?? {})].map(
+                  x => x.buffer as ArrayBuffer,
+                ),
+              ),
+            ].filter(b => b.byteLength)
           : [];
     if (give.length) this.one = undefined;
     return {

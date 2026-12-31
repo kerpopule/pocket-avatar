@@ -46,6 +46,7 @@ Open **[darlow.me/avatar](https://darlow.me/avatar)** on your phone or computer.
 - Pick one of 38 characters, or take a photo of yourself
 - Choose **headshot, half body or full body**, and what is behind them: the photo, nothing, a colour, green screen, or a picture of your own
 - Choose from 41 voices, mix two, or record your own
+- Pick one of **31 languages**, from Hindi, Indonesian, Japanese, Korean and Vietnamese to Arabic and Spanish. They speak it, understand it and answer in it
 - Press **Talk** and have a conversation, or type something and hear it at once; one more button makes a video of it
 - **Go offline:** download a brain once, switch on airplane mode, and keep talking
 - **Let it see you:** switch the camera on during a talk and show it something. The pictures never leave your device
@@ -89,7 +90,7 @@ const talk = await avatar.converse({
 | `avatar.film(text)` | An MP4 of it |
 | `avatar.change({ photo })` | Somebody else, or another voice |
 | `avatar.stop()`, `avatar.destroy()` | |
-| `characters`, `voices` | Everybody, and everything they can sound like |
+| `characters`, `voices`, `languages` | Everybody, and everything they can sound like |
 | `missing()` | Why this browser cannot do it, or nothing |
 
 Four small pages to start from are in [`examples/`](examples). Try them like this:
@@ -161,6 +162,18 @@ brain: openAI({ url, model, name: 'Mara', role }); // or server(url, { name: 'Ma
 
 Whatever is written there, the rules around it keep the avatar kind to the person in front of it, who may be a child.
 
+### Other languages
+
+The voice decides the language. `hi:F1` speaks Hindi, and a talk with it is heard in Hindi as well. Tell the brain too, so that it answers in it:
+
+```js
+const avatar = await createAvatar(box, { character: 'mara', voice: 'hi:F1' });
+await avatar.speak('नमस्ते! आज आप कैसे हैं?');
+await avatar.converse({ brain: onDevice({ name: 'Mara', language: 'Hindi' }) }); // or server(), openAI()
+```
+
+`languages` lists all 31, `voices` the ten voices of each (`F1` to `F5`, `M1` to `M5`). It all runs in the browser. The voices are [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) by Supertone, whose licence allows commercial use and asks you to pass on its [use restrictions](https://huggingface.co/darlow/pocket-avatar/blob/main/speech/world/LICENSE). Copying your own voice works in English for now.
+
 ## How it works
 
 ```mermaid
@@ -184,6 +197,7 @@ What a visitor loads, once (it is kept for the next visit):
 |---|---|
 | A ready-made character, with everything it needs to run | about 100 MB |
 | The first words in a ready voice | 33 MB more |
+| The first words in another language | 102 MB more |
 | The first photo of your own | 135 MB more |
 | The first half or full body of a ready-made character | about 6 MB each |
 | Half or full body with a photo of your own | 25 MB more, once |
@@ -201,7 +215,7 @@ In a conversation the *words* go, as text, to the language model you chose. If t
 
 A browser with WebGPU and 16 bit numbers: Chrome and Edge 121 or newer, Safari 26 or newer, on a fairly recent computer or phone. The page says so when something is missing.
 
-What it cannot do well yet: a few very fine hairs get lost when the background is taken away, hands do not gesture, very wide laughs do not close the lips all the way, long beards are a little soft, and it does not turn the head far. The ready voices speak English.
+What it cannot do well yet: a few very fine hairs get lost when the background is taken away, hands do not gesture, very wide laughs do not close the lips all the way, long beards are a little soft, and it does not turn the head far. A copied voice speaks English only, and without a graphics chip the other languages need a few seconds before they begin.
 
 ## Please be decent
 

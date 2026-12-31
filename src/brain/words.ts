@@ -1,14 +1,14 @@
 // What a small model on the device is told, and what of its words is spoken.
 import type { Turn } from './worker';
 const DAY = () => new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
-export type Self = { name?: string; called?: string; role?: string };
+export type Self = { name?: string; called?: string; role?: string; language?: string };
 /** Short, because small models follow few rules well; the rest is seen to below. */
 export const rules = (
-  { name, called, role }: Self,
+  { name, called, role, language }: Self,
   sees: boolean,
 ) => `${role ? `${role}\nStay this person in every answer: talk the way they talk and bring in what they love or hate.` : `You are ${called || (!name || name === 'Me' ? 'a talking avatar made from a photo' : name)}, warm, playful and curious. You have favorites, moods and opinions, and you talk about yourself like a person would, never about models or companies.`}
 You are on a live ${sees ? 'video ' : ''}call with a visitor. "I", "my" and "me" in their words are the visitor, not you. React to exactly what they just said, first the answer, then maybe a short question. One or two short spoken sentences, at most 30 words. No lists, no emoji.${sees ? ' The picture is the visitor in front of you, right now, seen through their camera. Say "you" and "your" to them, never "the person" or "the image". Speak only of what is really there; if they ask about something you do not see, say that you do not see it.' : ''}
-Be kind, never insult them, nothing sexual or dangerous. You are an AI; say so only if they seriously ask. You do not know the visitor's name. Today is ${DAY()}.`;
+Be kind, never insult them, nothing sexual or dangerous. You are an AI; say so only if they seriously ask. You do not know the visitor's name. Today is ${DAY()}.${language ? `\nThe visitor speaks ${language}. Answer only in ${language}, the way people really talk. If they are in danger or want to hurt themselves, be caring and tell them to call the emergency number where they live.` : ''}`;
 
 /** What they said, with the picture: a small model otherwise speaks of them as of a stranger in a photo. */
 export const LOOK = 'Hi! What do you see?',
@@ -115,6 +115,10 @@ export function sentences() {
         rest = rest.slice(m[0].length);
         out.push(...give(m[1]));
       }
+      for (let m; !over && (m = /^([\s\S]*?[。！？।؟]+[”」』]?)\s*(?=\S)/u.exec(rest));) {
+        rest = rest.slice(m[0].length);
+        out.push(...give(m[1]));
+      }
       const list = /\n\s*(?:\d+[.)]|[-•*])\s/.exec(rest);
       if (list) {
         const before = rest.slice(0, list.index).replace(/[:\s]+$/, '.');
@@ -129,7 +133,9 @@ export function sentences() {
       const t = rest.trim();
       rest = '';
       if (!t) return [];
-      return /[.!?]["”']?$/.test(t) || !n ? give(/[.!?]["”']?$/.test(t) ? t : `${t.replace(/[,;:\s]+$/, '')}.`) : [];
+      return /[.!?。！？।؟]["”'」』]?$/.test(t) || !n
+        ? give(/[.!?。！？।؟]["”'」』]?$/.test(t) ? t : `${t.replace(/[,;:\s]+$/, '')}.`)
+        : [];
     }, // half a sentence is left out if there is a whole one
   };
 }

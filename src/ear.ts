@@ -8,13 +8,16 @@ type Guess = { n: number; words: Promise<string>; open: boolean | undefined };
 /** So long is waited for the rest of an unfinished sentence, in thousandths of a second. */
 const THINK = 2200;
 let worker: Worker | undefined,
+  tongue = 'en',
   count = 0,
   told: (h: Heard) => void = () => {};
 const asked = new Map<number, { ok(w: string): void; no(e: Error): void }>();
 let broke: (why: string) => void = () => {},
   tries = 0;
 /** Loads the ears (34 MB, once). `share` hears how far it is, `lost` why they do not start; they try twice more by themselves. */
-export function ears(share: (part: number) => void, lost: (why: string) => void) {
+export function ears(share: (part: number) => void, lost: (why: string) => void, of = 'en') {
+  if (worker && of !== tongue) deafen(); // another language, other ears
+  tongue = of;
   broke = why => {
     console.warn('ears', why);
     for (const a of asked.values()) a.no(new Error('ears'));
@@ -27,7 +30,7 @@ export function ears(share: (part: number) => void, lost: (why: string) => void)
       lost(why);
     } else
       setTimeout(() => {
-        if (!worker) ears(share, lost);
+        if (!worker) ears(share, lost, of);
       }, 1200);
   };
   told = h => {
@@ -53,7 +56,7 @@ export function ears(share: (part: number) => void, lost: (why: string) => void)
     } else told(data);
   };
   worker.onerror = e => broke(e.message || 'The thread ended');
-  worker.postMessage({ load: true } satisfies Listen);
+  worker.postMessage({ load: true, tongue } satisfies Listen);
 }
 /** Ends the ears, for the room they take; they come back with ears(). */
 export function deafen() {

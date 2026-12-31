@@ -28,6 +28,14 @@ list.push(
 );
 // What comes unchanged from the pages of those who made it.
 const from = fs.readFileSync(new URL('../src/assets.ts', import.meta.url), 'utf8');
+const ears = [
+  ...new Set(
+    ['en', ...(process.env.LANGUAGES ?? '').split(',').filter(Boolean)].map(
+      l =>
+        `${new RegExp(`^  ${l}: .*ears: '([^']+)'`, 'm').exec(fs.readFileSync(new URL('../src/speech/tongues.ts', import.meta.url), 'utf8'))[1]}.tzf.gz`,
+    ),
+  ),
+];
 const maker = (of, files) => files.map(f => [`makers/${of}/${f}`, new RegExp(`${of}: '(https:[^']+)'`).exec(from)[1] + f]);
 list.push(
   ...maker('face', [
@@ -47,7 +55,8 @@ list.push(
     'text_conditioner.onnx',
     'tokenizer.model',
   ]),
-  ...maker('ears', ['en-es-it-pt.tzf.gz', 'silero_vad.onnx.gz']),
+  // Listening: English by itself, or the languages you name, LANGUAGES=hi,ja (31 to 39 MB for each group of languages).
+  ...maker('ears', ['silero_vad.onnx.gz', ...ears]),
 );
 // The brain for the device, only if you ask for it: BRAIN=small (0.3 GB), BRAIN=big (1.3 GB) or BRAIN=small,big.
 const { models } = JSON.parse(fs.readFileSync(new URL('../src/brain/files.json', import.meta.url), 'utf8'));

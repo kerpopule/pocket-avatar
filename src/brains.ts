@@ -7,7 +7,8 @@ export type Turn = { q: string; a: string };
 export type Brain = (said: string, past: Turn[], stop: AbortSignal) => AsyncIterable<string> | Promise<string> | string;
 
 /** Who the avatar is. role: a personality in a few sentences, "You are Captain Brine, a grumpy pirate who secretly loves knitting." */
-export type Who = { name?: string; role?: string };
+/** language: the English name of the language it answers in, such as 'Hindi'; English if there is none. */
+export type Who = { name?: string; role?: string; language?: string };
 /** Say this to a brain and it says hello as whoever it is. */
 export const ARRIVED =
   '(The visitor has just arrived. Greet them in one or two sentences, exactly as you would, with your name if you have one.)';

@@ -69,7 +69,7 @@ export const PY = [
   'ops/smooth',
 ]
   .map(f => `ampixa_talkinghead/${f}.py`)
-  .concat('ampixa_talkinghead/mp203_index.json', 'acting.py', 'mouth.py', 'photo_avatar.py');
+  .concat('ampixa_talkinghead/mp203_index.json', 'acting.py', 'mouth-7.py', 'photo_avatar.py');
 
 export type Feeds = Record<string, { data: Float32Array | BigInt64Array; shape: number[] }>;
 export type Maps = { roi: [number, number, number, number]; mask: Float32Array; map1: Int16Array; map2: Uint16Array };

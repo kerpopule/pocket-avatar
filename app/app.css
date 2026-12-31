@@ -361,6 +361,19 @@ button:disabled {
 #mixer[hidden] {
   display: none;
 }
+.tongue {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 4px 0 12px;
+  font: 600 16px var(--font);
+}
+.tongue select {
+  flex: 1;
+  max-width: 280px;
+}
+.tongue select,
 #mixer select {
   min-width: 0;
   min-height: 46px;

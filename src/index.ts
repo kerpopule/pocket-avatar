@@ -16,6 +16,8 @@ import { own } from './photo/files';
 import { PhotoLive } from './photo/live';
 import { PhotoAvatar, type Step } from './photo/photo';
 import nano_ from './speech/nano.ts?worker&url';
+import world_ from './speech/world.ts?worker&url';
+import { TEN, TONGUES, tongueOf } from './speech/tongues';
 import type { Tell } from './speech/worker';
 import { STYLE } from './style';
 
@@ -32,14 +34,24 @@ export const characters = Object.entries(PEOPLE).map(([id, p]) => ({
     return asset(`people/${id}-big.jpg`);
   },
 }));
-export const voices = Object.entries(VOICES).map(([id, v]) => ({ id, name: v.name, group: v.group }));
+/** 41 English voices, and ten in each of 30 more languages: "hi:F1" speaks Hindi. `line` is something to say to try it. */
+export const voices = [
+  ...Object.entries(VOICES).map(([id, v]) => ({ id, name: v.name, group: v.group, language: 'en', line: v.line })),
+  ...Object.entries(TONGUES)
+    .filter(([l]) => l !== 'en')
+    .flatMap(([language, { line }]) =>
+      Object.entries(TEN).map(([v, name]) => ({ id: `${language}:${v}`, name, group: v[0] === 'F' ? 'w' : 'm', language, line })),
+    ),
+];
+/** The languages, by their short names: what they call themselves (own), and their English name, which the brain wants to know (name). */
+export const languages = Object.fromEntries(Object.entries(TONGUES).map(([id, { own, name }]) => [id, { own, name }]));
 
 export type Options = {
   /** One of the ready-made invented people, see `characters`. */
   character?: Character;
   /** Or a photo: a file, or an address your page may read. Only of yourself, or of somebody who agreed. */
   photo?: Blob | string;
-  /** One of `voices`, or two mixed: "af_heart+am_puck@0.3" has 30 % of the second. */
+  /** One of `voices`, or two mixed: "af_heart+am_puck@0.3" has 30 % of the second. It also decides the language: "hi:F1" speaks and understands Hindi. */
   voice?: string;
   /** Hears how far the loading is. */
   progress?: (what: 'face' | 'voice' | 'ears', share: number) => void;
@@ -135,7 +147,15 @@ export class Avatar {
   }
 
   /** Somebody else, or another voice. What is already loaded stays. */
-  change({ character, photo, voice, keep, made: given, show, learnt }: Pick<Options, 'character' | 'photo' | 'voice' | 'keep' | 'made' | 'show' | 'learnt'>): Promise<void> {
+  change({
+    character,
+    photo,
+    voice,
+    keep,
+    made: given,
+    show,
+    learnt,
+  }: Pick<Options, 'character' | 'photo' | 'voice' | 'keep' | 'made' | 'show' | 'learnt'>): Promise<void> {
     const next = this.turn
       .catch(() => {})
       .then(async () => {
@@ -175,8 +195,11 @@ export class Avatar {
         }
         this.engine.thrifty = !!this.options.thrifty;
         this.engine.clear = this.options.clear ? (this.options.show ?? 'head') : undefined;
-        this.engine.shares = character && !ready ? () => fetch(asset(`people/${character}-share.webp`)).then(r => (r.ok ? r.blob() : undefined)) : undefined;
-        const made = photo ? await (given ? opened(given) : keep ? back(keep) : Promise.resolve(undefined)).catch(() => undefined) : ready?.made;
+        this.engine.shares =
+          character && !ready ? () => fetch(asset(`people/${character}-share.webp`)).then(r => (r.ok ? r.blob() : undefined)) : undefined;
+        const made = photo
+          ? await (given ? opened(given) : keep ? back(keep) : Promise.resolve(undefined)).catch(() => undefined)
+          : ready?.made;
         await this.engine.photo(picture, ready ? undefined : character && own(character), undefined, true, made).catch(e => {
           throw (e as Error).message === 'face'
             ? new Error('There is no clear face in this photo. One from the front, in good light, works best.')
@@ -406,6 +429,7 @@ export class Avatar {
             if (part === 1) ok();
           },
           why => no(new Error(why)),
+          tongueOf(this.voice),
         ),
       );
       await Promise.all([this.turn, this.learn(this.voice)]);
@@ -510,11 +534,19 @@ export class Avatar {
     void c.resume().catch(() => {});
     return c;
   }
+  private far = false;
   private learn(voice: string): Promise<void> {
     const before = this.learnt.get(voice);
     if (before) return before.done;
+    const far = tongueOf(voice) !== 'en';
+    if (this.voicer && far !== this.far) {
+      this.voicer.terminate(); // one voice engine at a time: memory
+      this.voicer = undefined;
+      this.learnt.clear();
+    }
     if (!this.voicer) {
-      const w = (this.voicer = crew(nano_)),
+      this.far = far;
+      const w = (this.voicer = crew(far ? world_ : nano_)),
         fail = (why: string) => {
           for (const l of this.learnt.values()) l.no(new Error(why));
           this.learnt.clear();

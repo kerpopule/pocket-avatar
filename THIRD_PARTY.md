@@ -1,6 +1,6 @@
 # What this is made of
 
-Pocket Avatar stands on the work of others. All of it may be used commercially (for the optional brain see the note under the table).
+Pocket Avatar stands on the work of others. All of it may be used commercially (for the optional brain and the voices in other languages see the notes under the table).
 
 | Part | From | Licence | Changed? |
 |---|---|---|---|
@@ -11,6 +11,7 @@ Pocket Avatar stands on the work of others. All of it may be used commercially (
 | Cutting somebody out (`photo/m/outline-*.onnx`) | [Longpipe](https://huggingface.co/Longpipe/longpipe) by Sam Bhattacharyya, XL portrait | MIT, code and weights | repacked |
 | Where the joints are (`photo/m/bones.task`) | [MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) by Google | Apache 2.0 | no |
 | Ready voices (`speech/`) | [nano-edge-tts](https://huggingface.co/drmhse/nano-edge-tts-standalone) by drmhse with the voices of [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad | Apache 2.0 | stored in half precision; some voices have other names |
+| Voices in 30 more languages (`speech/world/`) | [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) by Supertone Inc. | OpenRAIL-M: commercial use allowed, with use restrictions, see below | stored as 8 bit numbers, the voices and the table of signs packed |
 | Reading rules, word lists | [misaki](https://github.com/hexgrad/misaki) by hexgrad, [g2p_en](https://github.com/Kyubyong/g2p) by Kyubyong Park | Apache 2.0 | rules written anew in JavaScript |
 | Tokenizer, tagger | spaCy en_core_web_sm, Explosion AI | MIT | converted |
 | Copy of your own voice | [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai, as [ONNX by vidalmaxime](https://huggingface.co/maxime/pocket-tts-18m-onnx), loaded from there | CC BY 4.0 | one file packed again so that the copy sounds closer (`speech/speak-*.onnx`) |
@@ -25,6 +26,8 @@ Pocket Avatar stands on the work of others. All of it may be used commercially (
 | Pronunciations (`words.txt`) | CMU Pronouncing Dictionary, Carnegie Mellon University | BSD 2-Clause | changed |
 
 **The brain for the device is optional and has its own terms.** The LFM Open License v1.0 is free, also for business, for everybody whose yearly revenue is under 10 million US dollars; above that ask Liquid AI, or connect another language model (`openAI`, `server`, or your own function). Nothing of it is in this repository.
+
+**Voices in other languages.** Supertonic 3 is under the OpenRAIL-M licence, copied in [`speech/world/LICENSE`](https://huggingface.co/darlow/pocket-avatar/blob/main/speech/world/LICENSE). If you use these voices or pass them on, the use restrictions in its Attachment A apply to you and to those you pass them on to. Among other things: nothing unlawful, no imitating people without their consent, no deception, no harming or harassing of others. The English voices are not affected.
 
 **Voices.** The use of Pocket TTS must be lawful. Not allowed, among other things: copying a voice without the clear and lawful consent of its owner, and deception, such as passing off made speech as a real recording.
 
