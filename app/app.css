@@ -738,7 +738,7 @@ meter {
   }
 }
 
-/* one's own people and voices: hold one, they wiggle, and each can be deleted */
+/* one's own people and voices: hold one, they wiggle, and each can be renamed or deleted */
 .safe {
   display: flex;
   gap: 10px;
@@ -787,7 +787,7 @@ summary svg {
 [data-mine] img {
   pointer-events: none;
 }
-[data-mine] .x {
+[data-mine] :is(.x, .pen) {
   display: none;
   position: absolute;
   top: -9px;
@@ -796,7 +796,14 @@ summary svg {
   height: 44px;
   place-items: center;
 }
-.x svg {
+[data-mine] .pen {
+  inset: auto auto -9px -9px;
+}
+.faces [data-mine] .pen {
+  inset: 0 auto auto -9px;
+  margin-top: calc(100% - 34px);
+}
+:is(.x, .pen) svg {
   width: 26px;
   height: 26px;
   padding: 4px;
@@ -808,7 +815,13 @@ summary svg {
   fill: none;
   box-shadow: 0 1px 5px rgba(0, 0, 0, 0.6);
 }
-.edit [data-mine] .x {
+.pen svg {
+  background: var(--accent);
+  stroke: #0b0e17;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.edit [data-mine] :is(.x, .pen) {
   display: grid;
 }
 .edit .faces [data-mine],
@@ -1246,7 +1259,7 @@ summary svg {
   background: #c9b2ff;
   color: #1b1330;
 }
-#owns .x svg {
+#owns :is(.x, .pen) svg {
   width: 26px;
   height: 26px;
   fill: none;
@@ -1337,4 +1350,58 @@ summary svg {
 }
 .edit #owns [data-mine] {
   padding-right: 28px;
+}
+.edit #owns [data-mine] > svg {
+  visibility: hidden;
+}
+#naming {
+  margin-top: max(14dvh, 70px);
+}
+#naming h2 {
+  margin-bottom: 14px;
+}
+#naming form {
+  display: block;
+}
+#naming .named {
+  margin-bottom: 16px;
+}
+#naming-pic {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+#naming-pic.voice {
+  border-radius: 50%;
+  background: #33285a;
+  color: #e4d9ff;
+}
+#naming-pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+#naming-pic svg {
+  width: 28px;
+  height: 28px;
+  fill: currentColor;
+}
+.faces button {
+  overflow-wrap: anywhere;
+}
+/* the bar only shows when something really takes a while */
+#load {
+  animation: late 0.2s 0.9s both;
+}
+@keyframes late {
+  from {
+    visibility: hidden;
+  }
+  to {
+    visibility: visible;
+  }
 }

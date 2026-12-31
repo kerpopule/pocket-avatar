@@ -75,7 +75,7 @@
           </div>
           <div id="people" class="faces" role="radiogroup" aria-label="Person"></div>
           <p class="small mine-note" id="people-note" hidden>
-            <span>Yours are kept in this browser only. Hold one to delete it.</span><button type="button">Edit</button>
+            <span>Yours are kept in this browser only. Hold one to rename or delete it.</span><button type="button">Edit</button>
           </p>
           <p class="small">
             The ready-made people are invented. They run on your own device, and so does your own photo. <span class="how"></span>
@@ -95,7 +95,6 @@
             <p class="small mine-note" id="voices-note" hidden>
               <span>Hold one to rename or delete it.</span><button type="button">Edit</button>
             </p>
-            <label id="voice-name" class="named" hidden>Name <input maxlength="24" autocomplete="off" enterkeyhint="done" /></label>
             <div class="tabs" id="groups" role="radiogroup" aria-label="Kind of voice"></div>
             <div class="chips" id="voices" role="radiogroup" aria-label="Voice"></div>
             <div class="two">
@@ -141,7 +140,7 @@
             <textarea id="text" rows="3" maxlength="400" aria-label="What it should say" placeholder="Type what it should say"></textarea
             ><button class="main" id="speak">Speak</button>
           </form>
-          <button class="wide" id="save" hidden style="margin-top: 12px">Save the video</button>
+          <button class="wide" id="save" hidden style="margin-top: 12px">Make a video of it</button>
           <div class="chips" id="lines"></div>
           <progress id="load" max="1" hidden></progress>
           <p class="small"><span id="who"></span> The voice is made by AI. <span class="how"></span></p>
@@ -263,6 +262,16 @@
       <div id="brains" role="radiogroup" aria-labelledby="brain-h"></div>
       <p class="small" id="brain-say" role="status"></p>
       <button class="wide" id="brain-end">Close</button>
+    </dialog>
+    <dialog id="naming" aria-labelledby="naming-h">
+      <h2 id="naming-h">Name this avatar</h2>
+      <form method="dialog">
+        <div class="named">
+          <span id="naming-pic"></span
+          ><input id="new-name" maxlength="24" autocomplete="off" autocapitalize="words" enterkeyhint="done" aria-labelledby="naming-h" />
+        </div>
+        <div class="two"><button type="button" id="naming-no">Cancel</button><button class="main">Save</button></div>
+      </form>
     </dialog>
     <dialog id="mic" aria-labelledby="mic-say">
       <h2 id="mic-say" tabindex="-1" autofocus>Add a voice</h2>

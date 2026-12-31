@@ -41,10 +41,10 @@ Open **[darlow.me/avatar](https://darlow.me/avatar)** on your phone or computer.
 
 - Pick one of 38 characters, or take a photo of yourself
 - Choose from 41 voices, mix two, or record your own
-- Press **Talk** and have a conversation, or type something and save the video
+- Press **Talk** and have a conversation, or type something and hear it at once; one more button makes a video of it
 - **Go offline:** download a brain once, switch on airplane mode, and keep talking
 - **Let it see you:** switch the camera on during a talk and show it something. The pictures never leave your device
-- The people you make stay in your browser. Hold one down to remove it
+- The people and voices you make stay in your browser. Hold one down to rename or delete it
 - Put it on your Home Screen, and it is an app
 
 ## Put it in your app

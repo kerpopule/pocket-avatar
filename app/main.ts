@@ -283,13 +283,14 @@ async function main() {
     }
     made.pause();
     made.hidden = true;
+    filmed();
     canvas.style.opacity = '0';
     quietly.hidden = true;
     quietly.pause();
     if (isMe(id)) {
       still.src = picture!;
       face!.stop();
-      speak.textContent = 'Make it talk';
+      speak.textContent = 'Speak';
       tell();
       const v = me_(id)?.voice;
       if (v && v !== voice && (VOICES[v.split('@')[0].split('+')[0]] || owns.some(o => o.id === v))) {
@@ -386,7 +387,6 @@ async function main() {
       console.warn('keep', e);
     } // said later, once there is a face
     await pick(id);
-    save.hidden = true;
     ask_(id);
     facing().catch(() => {});
   }
@@ -469,7 +469,7 @@ async function main() {
       newer_();
     }
     step('face');
-    if (weak) return tell('Saved. This phone is short of memory for a live talk, so make a video: press Say.');
+    if (weak) return tell('Saved. This phone is short of memory for a live talk, so make a video: press Say, then Make a video.');
     void introduce(isOwn(voice) ? HELLO : 'Hi! I’m your new avatar. Press Talk, and we can chat.');
   }
   /** Back to where a photo is taken; the camera opens at once if they have said that it is them. */
@@ -545,29 +545,27 @@ async function main() {
     }
   }
   let editing = false,
-    renaming = '',
     held = 0,
     swallow = false;
   const mineToo = (b: HTMLButtonElement) => {
     b.dataset.mine = '';
-    if (editing) b.ariaLabel = `Delete ${b.title}`;
-    b.append(
-      Object.assign(document.createElement('i'), {
-        className: 'x',
-        innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg>',
-      }),
-    );
+    if (editing) b.ariaLabel = `Rename ${b.title}`;
+    for (const [className, d] of [
+      ['x', 'M7 7l10 10M17 7 7 17'],
+      ['pen', 'm5 19 1-4L16.500 4.500l3 3L9 18l-4 1Zm9.500-12.500 3 3'],
+    ])
+      b.append(
+        Object.assign(document.createElement('i'), {
+          className,
+          innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`,
+        }),
+      );
   };
   function edit(on: boolean) {
     if (on === editing) return;
-    if (!on) {
-      const n = $('voice-name').querySelector('input')!;
-      nameVoice(n.dataset.id ?? '', n.value);
-      renaming = n.dataset.id = '';
-    }
     editing = on;
     document.documentElement.classList.toggle('edit', on);
-    for (const b of document.querySelectorAll<HTMLElement>('[data-mine]')) b.ariaLabel = `${on ? 'Delete ' : ''}${b.title}`;
+    for (const b of document.querySelectorAll<HTMLElement>('[data-mine]')) b.ariaLabel = `${on ? 'Rename ' : ''}${b.title}`;
     noted();
   }
   /** The line under the people and voices that are one's own. */
@@ -579,22 +577,37 @@ async function main() {
       $(at).hidden = !l.length;
       $(at).querySelector('button')!.textContent = editing ? 'Done' : 'Edit';
     }
-    const v = editing && (owns.find(o => o.id === renaming) ?? owns.find(o => o.id === voice) ?? owns[0]),
-      box = $('voice-name'),
-      name = box.querySelector('input')!;
-    box.hidden = !v;
-    if (v && name.dataset.id !== v.id) {
-      name.dataset.id = v.id;
-      name.value = v.name;
-    }
   }
+  /** The little window in which a person or a voice of one's own gets another name. */
+  const naming = $<HTMLDialogElement>('naming'),
+    newName = $<HTMLInputElement>('new-name');
+  function rename(id: string) {
+    const v = isOwn(id),
+      it = (v ? owns : mine_).find(o => o.id === id);
+    if (!it) return;
+    soul(); // what is being written about them is kept first
+    $('naming-h').textContent = v ? 'Name this voice' : 'Name this avatar';
+    const pic = $('naming-pic');
+    pic.className = v ? 'voice' : '';
+    if (v) pic.innerHTML = MIC_;
+    else pic.replaceChildren(Object.assign(new Image(), { src: me_(id)!.small, alt: '' }));
+    newName.value = it.name;
+    naming.querySelector('form')!.onsubmit = () => {
+      if (v) nameVoice(id, newName.value);
+      else namePerson(id, newName.value);
+    };
+    naming.onclose = () => document.querySelector<HTMLElement>(`[data-mine][data-id="${id}"]`)?.focus({ preventScroll: true });
+    naming.showModal();
+    newName.focus(); // at once, or a phone does not open its keyboard
+    newName.select();
+  }
+  $('naming-no').onclick = () => naming.close();
   for (const at of ['people-note', 'voices-note']) $(at).querySelector('button')!.onclick = () => edit(!editing);
   for (const at of ['people', 'owns']) {
     const box = $(at);
     let x = 0,
       y = 0,
-      since = 0,
-      on_ = '';
+      since = 0;
     const end = () => {
         clearTimeout(held);
         held = 0;
@@ -602,7 +615,6 @@ async function main() {
       now = () => {
         held = 0;
         swallow = true;
-        renaming = at === 'owns' ? on_ : '';
         edit(true);
         try {
           navigator.vibrate?.(12);
@@ -616,7 +628,6 @@ async function main() {
       x = e.clientX;
       y = e.clientY;
       since = e.timeStamp;
-      on_ = (e.target as Element).closest<HTMLElement>('[data-mine]')!.dataset.id!;
       end();
       held = window.setTimeout(now, 480);
     });
@@ -647,11 +658,8 @@ async function main() {
         e.stopPropagation();
         const b = (e.target as Element).closest<HTMLElement>('[data-mine]');
         if (!b) return edit(false);
-        if (!e.detail || (e.target as Element).closest('.x')) void drop(b.dataset.id!);
-        else if (at === 'owns') {
-          renaming = b.dataset.id!;
-          noted();
-        }
+        if ((e.target as Element).closest('.x')) void drop(b.dataset.id!);
+        else rename(b.dataset.id!);
       },
       true,
     );
@@ -664,10 +672,10 @@ async function main() {
     });
   }
   document.addEventListener('pointerdown', e => {
-    if (editing && !(e.target as Element).closest('#people,#owns,#voice-name,.mine-note,#news')) edit(false);
+    if (editing && !(e.target as Element).closest('#people,#owns,#naming,.mine-note,#news')) edit(false);
   });
   addEventListener('keydown', e => {
-    if (e.key === 'Escape') edit(false);
+    if (e.key === 'Escape' && !naming.open) edit(false);
   });
   /** Deletes a person or a voice, at once; for a few seconds it can be taken back. */
   async function drop(id: string) {
@@ -755,25 +763,49 @@ async function main() {
     tell('Your people and voices are deleted from this browser.');
   };
 
+  let clip: File | undefined,
+    clipOf = '';
+  /** Who says what in which voice: a video belongs to exactly that. */
+  const scene = () => [who_, voice, text.value.trim()].join('\n');
+  /** The button for the video: makes it, and saves it once it is there. */
+  function filmed() {
+    save.hidden = !isMe(who_) && !(import.meta.env.VITE_STANDALONE && clipOf === scene());
+    save.disabled = false;
+    save.textContent = clipOf === scene() ? 'Save the video' : 'Make a video of it';
+  }
   // The face engine starts to load as soon as there is a photo, while the visitor still picks a voice.
   let engine: Promise<PhotoAvatar> | undefined,
     ready_: Promise<PhotoAvatar> | undefined,
     whose = '',
-    filming = false,
+    filming: '' | 'wake' | 'film' = '',
     began = 0;
+  /** Whether loading really takes a while; what comes from the browser's own store is there before anybody could read about it. */
+  const lasting = () => {
+    let since = 0;
+    return (share: number) => {
+      if (share >= 0.99) {
+        since = 0;
+        return false;
+      }
+      since ||= performance.now();
+      return performance.now() - since > 900;
+    };
+  };
+  const slowFace = lasting(),
+    slowVoice = lasting();
   const making = (what: Step, share: number) => {
     if (asking && new_ && what !== 'draw')
       newSay.textContent =
         what === 'load' && share < 0.995
           ? `Tap one to hear it. Loading the face engine meanwhile, only this once… ${Math.round(share * 100)}%`
           : 'Tap one to hear it. Your photo comes to life meanwhile.';
-    if (!filming) return;
+    if (!filming || (filming === 'wake' && (what !== 'load' || !slowFace(share)))) return; // to speak, only a real download is worth a word
     load.hidden = false;
     if (what === 'draw') {
       if (!began) began = performance.now();
       const left = Math.ceil((((performance.now() - began) / Math.max(share, 0.01)) * (1 - share)) / 1000);
       load.value = share;
-      tell(share > 0.06 && left > 1 ? `Bringing your photo to life… ${left} s left` : 'Bringing your photo to life…');
+      tell(share > 0.06 && left > 1 ? `Making the video… ${left} s left` : 'Making the video…');
     } else if (what === 'load') {
       load.value = share;
       tell(share < 0.995 ? `Loading the face engine, only this once… ${Math.round(share * 100)}%` : 'Starting the face engine…');
@@ -963,14 +995,27 @@ async function main() {
   document.querySelector('.show')!.append(...credit().parts);
   const label = Object.assign(document.createElement('b'), { id: 'made-by', textContent: 'Made with AI', hidden: true });
   still.after(label);
-  async function wake(mine = visit) {
+  let rising: { id: string; mine: number; it: Promise<void> } | undefined;
+  /** Never two at the same time for the same person. */
+  function wake(mine = visit): Promise<void> {
+    if (rising?.id === who_ && rising.mine === mine) return rising.it;
+    const r = {
+      id: who_,
+      mine,
+      it: wake_(mine).finally(() => {
+        if (rising === r) rising = undefined;
+      }),
+    };
+    return (rising = r).it;
+  }
+  async function wake_(mine: number) {
     if (alive?.gone) rest();
     if (alive) return; // never two: the second one was hidden behind the first, and a phone had no memory left
     const id = who_,
       gone = () => mine !== visit || id !== who_;
-    filming = true;
+    filming = 'wake';
     const e = await facing().finally(() => {
-      filming = false;
+      filming = '';
       load.hidden = true;
     });
     if (gone()) return;
@@ -1166,11 +1211,14 @@ async function main() {
       speech = theirs ? crew(speaking_) : crew(nano_);
       speech.onmessage = ({ data }: MessageEvent<Tell>) => {
         if ('share' in data) {
-          load.value = parts_.voice = data.share;
+          parts_.voice = data.share;
           if (theirs) far(0.6 + 0.35 * data.share);
           idle();
-          if (speaking && !ear && !sampling && !learnt.has(voice))
-            tell(data.share < 0.99 ? `Loading the voice, only this once… ${Math.round(data.share * 100)}%` : 'Getting the voice ready…');
+          if (slowVoice(data.share) && speaking && !ear && !sampling && !learnt.has(voice)) {
+            load.hidden = false;
+            load.value = data.share;
+            tell(`Loading the voice, only this once… ${Math.round(data.share * 100)}%`);
+          }
         } else if ('ready' in data) load.hidden = true;
         else if ('voice' in data) {
           learnt.add(data.voice);
@@ -1185,8 +1233,6 @@ async function main() {
         speech = undefined;
         learnt.clear();
       };
-      load.hidden = false;
-      load.removeAttribute('value');
     }
     speech.postMessage(a);
   };
@@ -1258,6 +1304,16 @@ async function main() {
     mixing = false;
   const MIC_ = $('clone').querySelector('svg')!.outerHTML,
     isPlain = (n: string) => /^My voice( \d+)?$/.test(n);
+  /** Another name for a person of one's own. */
+  function namePerson(id: string, to: string) {
+    const p = me_(id),
+      n = to.replace(/\s+/g, ' ').trim();
+    if (!p || !n || n === p.name) return;
+    p.name = n;
+    if (!shots.has(id)) void keep.person(p).catch(full); // somebody new is kept with their name once the face is there
+    people();
+    if (id === who_) souls();
+  }
   /** Another name for a voice of one's own. */
   function nameVoice(id: string, to: string) {
     const v = owns.find(o => o.id === id),
@@ -1271,17 +1327,11 @@ async function main() {
       .catch(full);
     voices();
   }
-  {
-    const box = $('voice-name').querySelector('input')!;
-    box.onchange = () => nameVoice(box.dataset.id!, box.value);
-    box.onkeydown = e => {
-      if (e.key === 'Enter') box.blur();
-    };
-  }
   const groupOf = (id: string) => VOICES[id.split('+')[0]]?.group ?? group;
   /** Chooses a voice and lets it introduce itself. */
   function speakAs(id: string) {
     voice = id;
+    filmed();
     theirVoice();
     if (!id.includes('+')) mixing = false;
     voices();
@@ -1678,6 +1728,7 @@ async function main() {
   };
   let capture: MediaRecorder | undefined, soundTrack: MediaStreamAudioDestinationNode | undefined;
   function recordLine(c: AudioContext) {
+    const recordedScene = scene();
     const surface = (document.getElementById('alive') as HTMLCanvasElement | null) ?? canvas;
     const stream = surface.captureStream(30);
     soundTrack = c.createMediaStreamDestination();
@@ -1691,7 +1742,8 @@ async function main() {
       const file = await finishedMovie(chunks);
       if (capture !== recorder) return;
       clip = file;
-      save.hidden = false;
+      clipOf = recordedScene;
+      filmed();
     };
     capture = recorder;
   }
@@ -1709,21 +1761,65 @@ async function main() {
     alive?.hush();
     speech?.postMessage({ stop: true } satisfies Ask);
     speaking = sampling = false;
-    speak.textContent = isMe(who_) ? 'Make it talk' : 'Speak';
+    speak.textContent = 'Speak';
   }
+  let warming: Promise<void> | undefined;
+  /** The voice and the face of whoever is on the screen wake up while somebody is still writing, so that they speak as soon as the button is pressed. */
+  function warm() {
+    usedAt = performance.now();
+    if (ear || asking || (isMe(who_) && weak) || (learnt.has(voice) && alive && !alive.gone)) return warming ?? Promise.resolve();
+    return (warming ??= (async () => {
+      await asked;
+      const heard = learn(voice);
+      if (phone) await heard; // one thing after the other: memory
+      await Promise.all([heard, isMe(who_) ? wake() : rouse()]);
+    })().finally(() => {
+      warming = undefined;
+    }));
+  }
+  const early = () => {
+    void warm().catch(e => console.warn('warm', e));
+  };
+  $('t-talk').addEventListener('click', () => {
+    if (isMe(who_) && !shots.has(who_)) early();
+  }); // everything for one's own is here already
+  text.addEventListener('focus', () => {
+    if (isMe(who_) || alive) early();
+  });
+  text.addEventListener('input', () => {
+    filmed();
+    if (text.value.trim()) early();
+  });
+  /** Says that it takes a moment, but only when it does. */
+  const patience = (mine: number) => {
+    setTimeout(() => {
+      if (mine === job && speaking && !stats.first && !news.textContent) tell('One moment…');
+    }, 700);
+  };
   async function say() {
     const line = text.value.trim();
     if (speaking && !sampling) return quiet();
     if (sampling) quiet();
     if (!line) return text.focus();
-    if (isMe(who_)) return void film(line);
+    if (isMe(who_) && weak) return void film(line);
     speak.textContent = 'Stop';
-    tell(learnt.has(voice) ? '' : 'Getting the voice ready…');
+    made.pause();
+    made.hidden = true;
+    tell();
     const now = ++job;
     speaking = true;
+    stats.first = 0;
+    patience(now);
     out();
     try {
-      await rouse();
+      try {
+        await warm();
+      } catch (e) {
+        if (now !== job || !isMe(who_)) throw e;
+        console.warn('live', e); // this device cannot draw them as they speak: then as a video
+        rest();
+        return void film(line);
+      }
       if (now !== job) return;
       if (import.meta.env.VITE_STANDALONE) {
         save.hidden = true;
@@ -2097,7 +2193,7 @@ async function main() {
         } catch (error) {
           console.warn(error);
           if (mine === visit)
-            hangUp('Your photo cannot talk live on this device. Making a video of it still works: press End, then Make it talk.');
+            hangUp('Your photo cannot talk live on this device. Making a video of it still works: press End, then Say and Make a video.');
           return;
         }
         if (mine !== visit) return;
@@ -2661,6 +2757,7 @@ async function main() {
         onclick: () => {
           if (speaking) quiet();
           text.value = l;
+          filmed();
           void say();
         },
       }),
@@ -2672,7 +2769,9 @@ async function main() {
     const mine = ++job;
     speaking = true;
     out();
-    tell(learnt.has(voice) ? '' : 'Getting the voice ready…');
+    tell();
+    stats.first = 0;
+    patience(mine);
     try {
       if (!isMe(who_)) await rouse();
       else if (!alive && asked_)
@@ -2714,7 +2813,7 @@ async function main() {
         await asked;
         if (good) {
           // A slow line on the first visit: the voice does not wait for the whole face.
-          filming = true;
+          filming = 'wake';
           const there = await Promise.race([
             facing().then(
               () => true,
@@ -2722,7 +2821,7 @@ async function main() {
             ),
             wait(6).then(() => false),
           ]);
-          filming = false;
+          filming = '';
           load.hidden = true;
           if (mine !== job) return;
           if (there) {
@@ -2784,6 +2883,8 @@ async function main() {
   }
   async function film(line: string) {
     speaking = true;
+    save.disabled = true;
+    save.textContent = 'Making the video…';
     speak.textContent = 'Stop';
     step('talk');
     const id = ++job,
@@ -2793,7 +2894,8 @@ async function main() {
         if (id !== job) stop.abort();
       }, 200);
     try {
-      tell('Making the voice…');
+      if (phone) rest(); // room for the video
+      tell('Making the video…');
       await learn(voice);
       const parts: Float32Array[] = [];
       await new Promise<void>((ok, no) => {
@@ -2808,7 +2910,7 @@ async function main() {
       });
       if (id !== job) return;
       if (parts.reduce((a, p) => a + p.length, 0) > 24000 * 15) return tell('That is a bit long for a photo. Keep it under 15 seconds.');
-      filming = true;
+      filming = 'film';
       began = 0;
       if (navigator.maxTouchPoints > 1) {
         speech?.terminate();
@@ -2817,7 +2919,6 @@ async function main() {
       } // phones have little memory; the voice comes back by itself
       load.hidden = false;
       load.removeAttribute('value');
-      tell('Starting the face engine…');
       const e = await facing();
       if (id !== job) return;
       const all = new Float32Array(parts.reduce((a, p) => a + p.length, 0));
@@ -2827,7 +2928,8 @@ async function main() {
       URL.revokeObjectURL(made.src);
       made.src = URL.createObjectURL(film_);
       clip = new File([film_], 'my-avatar.mp4', { type: 'video/mp4' });
-      save.hidden = false;
+      clipOf = scene();
+      filmed();
       made.hidden = false;
       tell();
       await made.play().catch(() => tell('Tap the picture to play.'));
@@ -2838,17 +2940,24 @@ async function main() {
         tell('That did not work. Check the connection and try again.');
       }
     } finally {
-      filming = false;
+      filming = '';
       void awake?.release();
       clearInterval(on);
       load.hidden = true;
-      if (id !== job && !speaking && /photo to life|face engine|Looking at|Listening to|Making the voice/.test(news.textContent!)) tell();
+      filmed();
+      if (id !== job && !speaking && /Making the video|face engine|Looking at|Listening to/.test(news.textContent!)) tell();
       if (id === job) speaking = false;
-      if (!speaking) speak.textContent = isMe(who_) ? 'Make it talk' : 'Speak';
+      if (!speaking) speak.textContent = 'Speak';
     }
   }
-  let clip: File | undefined;
   save.onclick = async () => {
+    if (clipOf !== scene()) {
+      if (speaking) quiet();
+      const line = text.value.trim();
+      if (line) void film(line);
+      else text.focus();
+      return;
+    }
     if (import.meta.env.VITE_STANDALONE) {
       const link = document.createElement('a');
       link.href = URL.createObjectURL(clip!);
