@@ -34,6 +34,7 @@ export class PhotoLive {
   /** For looking into it. */
   readonly seen = {
     way: '',
+    chip: '',
     sharp: false,
     each: 0,
     size: 0,
@@ -51,6 +52,10 @@ export class PhotoLive {
         this.seen.each = data.pace.each;
         this.seen.off = data.pace.off;
         return;
+      }
+      if ('lost' in data) {
+        console.warn('graphics', data.lost);
+        return this.stop();
       }
       if ('light' in data) {
         this.seen.sharp = !data.light;

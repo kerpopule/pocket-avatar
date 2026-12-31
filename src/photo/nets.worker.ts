@@ -81,6 +81,7 @@ export type Do =
 export type Done =
   | { id: number; out: any; times?: Record<string, number> }
   | { id: number; failed: string }
+  | { lost: string }
   | { share: number }
   | { pace: { fps: number; each: number; at: number; off: number } }
   | { light: boolean };
@@ -568,6 +569,7 @@ async function smooth(stage: Stage, meta?: Meta, bin?: ArrayBuffer) {
   if (who) await (p as Light).person(who);
   if (clear && who?.body) (p as Light).stage(canvas, pic, maps, 0, { body: who.body, show: clear });
   else p.stage(canvas, pic, maps);
+  void p.lost.then(why => tell({ lost: String((why as GPUDeviceLostInfo)?.message || why) }));
   const own = !!who,
     kp = who ? who.maps.rest.slice() : new Float32Array(63),
     t: number[] = [];
@@ -605,6 +607,7 @@ async function smooth(stage: Stage, meta?: Meta, bin?: ArrayBuffer) {
     sum = 0,
     since = performance.now(),
     calm = 0,
+    free = 0, // a weak chip rests a little after each picture, so that the rest of the computer still answers
     gone = false;
   const tick = (at: number) => {
     if (clear && own && gone && !there.to) {
@@ -619,7 +622,8 @@ async function smooth(stage: Stage, meta?: Meta, bin?: ArrayBuffer) {
     if (before) turn += (Math.min(50, at - before) - turn) * 0.05; // how often the screen shows a picture
     before = at;
     if (turn < 12 && beat++ % 2) return; // 120 a second is more than anyone sees here
-    const skip = turn >= 12 && !!(beat++ % step);
+    const heavy = took > 34,
+      skip = turn >= 12 && !!(beat++ % step) && !heavy;
     if (skip && clear && own && !gone && on < 2 && zero && (p as Light).move) {
       const now = share();
       if (now) {
@@ -627,7 +631,7 @@ async function smooth(stage: Stage, meta?: Meta, bin?: ArrayBuffer) {
         void (p as Light).move();
       }
     }
-    if (skip || on > 1 || !zero) return;
+    if (skip || on > (heavy ? 0 : 1) || !zero || performance.now() < free) return;
     if (clear && own) {
       const now = share();
       if (!now && !there.to) {
@@ -644,7 +648,8 @@ async function smooth(stage: Stage, meta?: Meta, bin?: ArrayBuffer) {
       on--;
       const d = performance.now() - a;
       sum += d;
-      took += (Math.min(60, d) - took) * 0.1;
+      took += (Math.min(250, d) - took) * 0.1;
+      if (d > 34) free = performance.now() + Math.min(40, d * 0.2);
     });
     if (a - since > 1000) {
       const mean = sum / Math.max(1, n);
@@ -661,7 +666,7 @@ async function smooth(stage: Stage, meta?: Meta, bin?: ArrayBuffer) {
     }
   };
   requestAnimationFrame(tick);
-  return { sharp: true, way: 'quick', each, size: p.size };
+  return { sharp: true, way: 'quick', each, size: p.size, chip: p.chip };
 }
 async function begin(stage: Stage) {
   const { canvas, look, pic, maps, light, lean, own, norms } = stage;

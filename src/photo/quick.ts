@@ -42,6 +42,11 @@ export class Quick {
   bytes = 0;
   ctx?: GPUCanvasContext;
   private steps: { name: string; pipe: GPUComputePipeline; bind: GPUBindGroup; n: [number, number, number] }[] = [];
+  private coming: Promise<void>[] = [];
+  chip = '';
+  get lost(): Promise<unknown> {
+    return this.dev.lost;
+  }
   private pipe?: GPURenderPipeline;
   private bind?: GPUBindGroup;
   private film!: GPUBuffer;
@@ -71,6 +76,7 @@ export class Quick {
       dev = await gpu.requestDevice({ requiredFeatures: (['shader-f16', 'timestamp-query'] as const).filter(f => gpu.features.has(f)) }),
       q = new Quick(dev, meta, bin, half);
     await q.build();
+    await Promise.all(q.coming);
     return q;
   }
   /** A tensor as numbers; big ones travel in 8 bits with a scale per row. */
@@ -104,19 +110,22 @@ export class Quick {
     const head = this.half
       ? 'enable f16;\nalias F = f16; alias V = vec4<f16>; alias M4 = mat4x4<f16>;\n'
       : 'alias F = f32; alias V = vec4<f32>; alias M4 = mat4x4<f32>;\n';
-    const pipe = this.dev.createComputePipeline({
-      layout: 'auto',
-      compute: { module: this.dev.createShaderModule({ code: head + code }), entryPoint: 'main' },
-    });
-    this.steps.push({
-      name,
-      pipe,
-      n,
-      bind: this.dev.createBindGroup({
-        layout: pipe.getBindGroupLayout(0),
-        entries: things.map((t, binding) => ({ binding, resource: t instanceof GPUBuffer ? { buffer: t } : t })),
-      }),
-    });
+    const s = { name, n } as (typeof this.steps)[number];
+    this.steps.push(s); // all at once and beside the page, see light.ts
+    this.coming.push(
+      this.dev
+        .createComputePipelineAsync({
+          layout: 'auto',
+          compute: { module: this.dev.createShaderModule({ code: head + code }), entryPoint: 'main' },
+        })
+        .then(pipe => {
+          s.pipe = pipe;
+          s.bind = this.dev.createBindGroup({
+            layout: pipe.getBindGroupLayout(0),
+            entries: things.map((t, binding) => ({ binding, resource: t instanceof GPUBuffer ? { buffer: t } : t })),
+          });
+        }),
+    );
   }
   /** One convolution, with what comes after it: `film` (scale and shift from the numbers), `add` (onto this), bend (leaky, 0.2). */
   private conv(

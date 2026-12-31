@@ -237,6 +237,13 @@ export class Light {
   bytes = 0;
   ctx?: GPUCanvasContext;
   private steps: { name: string; pipe: GPUComputePipeline; bind: GPUBindGroup; n: [number, number, number] }[] = [];
+  private coming: Promise<void>[] = [];
+  /** Whose graphics chip it is, for looking into it. */
+  chip = '';
+  /** The system took the graphics chip away, for instance because a picture took too long. */
+  get lost(): Promise<unknown> {
+    return this.dev.lost;
+  }
   private pipe?: GPURenderPipeline;
   private bind?: GPUBindGroup;
   private film!: GPUBuffer;
@@ -280,7 +287,9 @@ export class Light {
     const half = gpu.features.has('shader-f16'),
       dev = await gpu.requestDevice({ requiredFeatures: (['shader-f16', 'timestamp-query'] as const).filter(f => gpu.features.has(f)) }),
       q = new Light(dev, net, half);
+    q.chip = `${gpu.info?.vendor ?? ''} ${gpu.info?.architecture ?? ''}`.trim();
     q.build();
+    await Promise.all(q.coming);
     return q;
   }
   /** A tensor as numbers; big ones travel in 8 bits with a scale per row. */
@@ -314,19 +323,23 @@ export class Light {
     const head = this.half
       ? 'enable f16;\nalias F = f16; alias V = vec4<f16>; alias M4 = mat4x4<f16>;\n'
       : 'alias F = f32; alias V = vec4<f32>; alias M4 = mat4x4<f32>;\n';
-    const pipe = this.dev.createComputePipeline({
-      layout: 'auto',
-      compute: { module: this.dev.createShaderModule({ code: head + code }), entryPoint: 'main' },
-    });
-    this.steps.push({
-      name,
-      pipe,
-      n,
-      bind: this.dev.createBindGroup({
-        layout: pipe.getBindGroupLayout(0),
-        entries: things.map((t, binding) => ({ binding, resource: t instanceof GPUBuffer ? { buffer: t } : t })),
-      }),
-    });
+    const s = { name, n } as (typeof this.steps)[number];
+    this.steps.push(s);
+    // All at once and beside the page: one after the other they hold up the whole browser, on Windows for many seconds.
+    this.coming.push(
+      this.dev
+        .createComputePipelineAsync({
+          layout: 'auto',
+          compute: { module: this.dev.createShaderModule({ code: head + code }), entryPoint: 'main' },
+        })
+        .then(pipe => {
+          s.pipe = pipe;
+          s.bind = this.dev.createBindGroup({
+            layout: pipe.getBindGroupLayout(0),
+            entries: things.map((t, binding) => ({ binding, resource: t instanceof GPUBuffer ? { buffer: t } : t })),
+          });
+        }),
+    );
   }
   /** One convolution, with what comes after it: `film` (scale and shift from the numbers), `add` (onto this), bend (leaky, 0.2). */
   private conv(

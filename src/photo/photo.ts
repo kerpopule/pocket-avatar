@@ -179,7 +179,7 @@ export class PhotoAvatar {
     if (!this.crew) {
       this.crew = crew(nets_worker_);
       this.crew.onmessage = ({ data }: MessageEvent<Done>) => {
-        if ('pace' in data || 'light' in data) return;
+        if ('pace' in data || 'light' in data || 'lost' in data) return;
         if ('share' in data) return this.drawing(data.share);
         const j = this.jobs.get(data.id);
         this.jobs.delete(data.id);

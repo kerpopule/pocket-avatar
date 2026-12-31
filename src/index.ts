@@ -196,6 +196,7 @@ export class Avatar {
     await this.turn.catch(() => {});
     return this.engine?.made && packed(this.engine.made);
   }
+  private fell = 0;
   private async wake() {
     const live = new PhotoLive(),
       c = document.createElement('canvas'),
@@ -224,6 +225,7 @@ export class Avatar {
     this.watch = window.setInterval(() => {
       if (this.live?.gone && !document.hidden && !this.asleep) {
         this.live = undefined;
+        if (++this.fell > 3) return clearInterval(this.watch); // the graphics chip gives up again and again: the picture stays
         this.turn = this.turn
           .catch(() => {})
           .then(() => this.wake())
@@ -584,13 +586,22 @@ export class Avatar {
         if (asked) return;
         asked = true;
         if (!held.length) return end();
-        live.go(when => {
-          if (id !== this.job) return;
+        let begun = false;
+        const start = (when: number) => {
+          if (begun || id !== this.job) return;
+          begun = true;
           at = moment(c, when);
           for (const x of held.splice(0)) put(x);
           started = true;
           if (ended) last();
-        });
+        };
+        // A face that does not answer must not keep the voice back.
+        setTimeout(() => {
+          if (begun || id !== this.job) return;
+          live.hush();
+          start(performance.now() + 60);
+        }, 8000);
+        live.go(start);
         if (ended) live.over();
       };
       this.hear = t => {

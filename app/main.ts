@@ -341,6 +341,7 @@ async function main() {
       still.classList.toggle('tall', !as && src !== picture && isMe(id)); // the whole photo: the head is at its top
       still.style.opacity = as && alive ? '0' : '1';
       show_.classList.toggle('cut', !!as);
+      if (as && cutting) uncut();
       ground.style.background = wall ?? '';
       void still.decode().then(lay, lay);
       lay();
@@ -444,6 +445,7 @@ async function main() {
     views();
     const mine = ++looked;
     if (mode() !== was) {
+      if (cutting) uncut();
       if (speaking) quiet();
       rest();
       made.pause();
@@ -459,9 +461,39 @@ async function main() {
       if (mode() !== was) stirs();
     });
   }
+  let cutting = '';
+  const CUT = () => `Cutting ${isPlainName(me_()?.name) ? 'you' : me_()!.name} out of the photo…`,
+    isPlainName = (n?: string) => !n || /^(me|you)$/i.test(n);
+  /** Somebody of one's own who was never without their background: it is cut out now, and that is to be seen. */
+  async function cut(id: string, m: Show) {
+    const key = `${id}/${m}`,
+      here = () => cutting === key;
+    if (here() || speaking) return;
+    cutting = key;
+    show_.classList.add('cutting');
+    load.hidden = false;
+    load.removeAttribute('value');
+    tell(CUT());
+    let why = '';
+    try {
+      await wake();
+      if (here() && who_ === id && mode() === m && !standing) (await staged(id))();
+    } catch (e) {
+      console.warn('cut', e);
+      why = 'The background did not come off this time. Pick it once more, or try another photo.';
+    }
+    if (here()) uncut(why);
+  }
+  function uncut(why = '') {
+    cutting = '';
+    show_.classList.remove('cutting');
+    load.hidden = true;
+    tell(why);
+  }
   /** Who stands there breathes as soon as the face engine is there; a headshot as it was taken has its quiet film for that. */
   function stirs() {
     const id = who_;
+    if (weak && mode() && isMe(id) && !standing) tell('This phone ran short of memory last time. Reload the page, then pick the background again.');
     if (weak || asking) return;
     void asked.then(async () => {
       if (id !== who_) return;
@@ -474,6 +506,8 @@ async function main() {
         if (engine) void facing().catch(() => {});
         return;
       }
+      const m = mode();
+      if (m && isMe(id) && !standing && !alive && (navigator.userActivation?.hasBeenActive ?? true)) return cut(id, m);
       if (!engine && (phone || !(await (await import('../src/photo/files')).kept()))) return;
       if (id !== who_ || speaking) return;
       if (mode()) await (isMe(id) ? wake() : rouse()).catch(e => console.warn('stirs', e));
@@ -534,6 +568,7 @@ async function main() {
   }
 
   async function pick(id: string) {
+    if (cutting) uncut();
     if (speaking) quiet();
     if (!ear) rest();
     soul();
@@ -599,10 +634,20 @@ async function main() {
       voices();
     }
     face!.stop();
+    instead = '';
     if (!good) return simple(id);
     // The person waits in a short quiet film; it begins and ends in the pose of the picture.
     tell();
     stirs(); // if the face engine runs already, this face is ready before anybody presses Speak
+  }
+  /** The simple mouth until the full face is there. Only some have one; the others are heard and stand still. */
+  async function meanwhile() {
+    if (alive || instead === who_ || mode() || isMe(who_) || !PEOPLE[who_].box) return;
+    const id = who_;
+    await simple(id).catch(console.warn);
+    if (who_ !== id) return;
+    instead = id;
+    how();
   }
   /** Where the full face cannot run: a simple mouth over a film. */
   async function simple(id: string) {
@@ -1114,6 +1159,15 @@ async function main() {
         what === 'load' && share < 0.995
           ? `Tap one to hear it. Loading the face engine meanwhile, only this once… ${Math.round(share * 100)}%`
           : 'Tap one to hear it. Your photo comes to life meanwhile.';
+    if (cutting) {
+      load.hidden = false;
+      if (what === 'load' && slowFace(share)) {
+        load.value = share;
+        return tell(`Loading what cuts out the background, only this once… ${Math.round(share * 100)}%`);
+      }
+      load.removeAttribute('value');
+      return tell(CUT());
+    }
     if (!filming || (filming === 'wake' && (what !== 'load' || !slowFace(share)))) return; // to speak, only a real download is worth a word
     load.hidden = false;
     if (what === 'draw') {
@@ -1309,23 +1363,27 @@ async function main() {
   };
   // The ready-made people are drawn by the same networks as one's own photo. Where that cannot run, they have a simpler mouth over a video.
   let good = false,
-    asked_ = false;
+    asked_ = false,
+    instead = ''; // who speaks with the simple mouth until the full face is there
   const PLAIN = {
     graphics: 'This browser cannot draw the full face, so the mouth is a simple one. The newest Safari or Chrome can.',
     memory: 'This phone ran short of memory last time, so the mouth is a simple one for now. Reload the page for the full face.',
     data: 'Data saver is on, so the mouth is a simple one.',
+    strict: 'The extra security of this browser holds back the voice and the face.',
     broken: 'The full face did not start, so the mouth is a simple one. Reload the page to try again.',
   };
   /** Says on the page which face is speaking, so that nobody takes the simple mouth for the good one. */
   const how = (why?: keyof typeof PLAIN) => {
     for (const e of document.querySelectorAll('.how'))
-      e.textContent = `${why ? PLAIN[why] : 'Full face.'} Version ${__BUILD__}.${alive?.seen.fps ? ` Drawing ${Math.round(alive.seen.fps)} pictures a second.` : ''}${stats.rate ? ` Voice ${stats.rate.toFixed(1)} times as fast as speech${stats.gaps ? `, ${stats.gaps} waits` : ''}.` : ''}`;
+      e.textContent = `${why ? PLAIN[why] : instead ? 'A simple mouth for now, the full face is still waking up.' : 'Full face.'} Version ${__BUILD__}.${alive?.seen.fps ? ` Drawing ${Math.round(alive.seen.fps)} pictures a second${alive.seen.chip ? ` (${alive.seen.chip}, ${Math.round(alive.seen.each)} ms)` : ''}.` : ''}${stats.rate ? ` Voice ${stats.rate.toFixed(1)} times as fast as speech${stats.gaps ? `, ${stats.gaps} waits` : ''}.` : ''}`;
   };
   const asked = import('../src/photo/able')
     .then(m => m.missing(false))
     .then(async no => {
       const why = no
-        ? 'graphics'
+        ? no === 'strict'
+          ? 'strict'
+          : 'graphics'
         : weak
           ? 'memory'
           : (navigator as { connection?: { saveData?: boolean } }).connection?.saveData
@@ -1449,13 +1507,15 @@ async function main() {
     quietly.after(c);
     e.clear = as;
     try {
-      await l.start(e, c, phone);
+      // a graphics driver may never answer
+      await Promise.race([l.start(e, c, phone), wait(60).then(() => Promise.reject(new Error('the face did not start')))]);
       if (as) l.appear(true, 1);
     } catch (error) {
       l.stop();
       c.remove();
       throw error;
     }
+    while (plainly && speaking && !gone()) await wait(0.1); // the sentence that has begun without it ends without it
     if (gone() || alive) {
       l.stop();
       c.remove();
@@ -1464,6 +1524,13 @@ async function main() {
     made.pause();
     made.hidden = true;
     alive = l;
+    waited = false;
+    if (instead) {
+      face!.stop();
+      loop.pause();
+      instead = '';
+      void staged(id).then(put => who_ === id && put());
+    }
     waking = 2;
     lay();
     c.style.opacity = '1';
@@ -1480,13 +1547,22 @@ async function main() {
     idle();
   }
   let usedAt = 0; // a ready-made person goes back to the quiet video after a while, which costs no power
-  let lost = 0;
+  let lost = 0,
+    fell = 0;
   setInterval(() => {
     if (!alive?.gone) {
       if (alive) how();
       return;
     }
     rest(); // its thread ended by itself: once more, and in a talk nobody listens until it is back
+    fell++;
+    if (fell > 1 && !isMe(who_)) {
+      // the graphics chip gave up twice: not again and again
+      good = false;
+      how('broken');
+      void simple(who_).catch(console.warn);
+      return idle();
+    }
     if (!ear) return;
     const mine = visit;
     void (++lost > 2 ? Promise.reject(new Error('lost')) : wake(mine)).then(idle, e => {
@@ -1707,7 +1783,18 @@ async function main() {
   let fresh = '',
     freshTone: Float32Array | undefined,
     like: { colour: Float32Array; text: string } | undefined; // the voice that is being copied, how its sound is corrected, and what it is compared with
-  async function learn(id: string) {
+  const learning = new Map<string, Promise<void>>();
+  /** A voice is learnt once, however many wait for it. */
+  function learn(id: string) {
+    const now = learning.get(id);
+    if (now) return now;
+    const it = learn_(id).finally(() => {
+      if (learning.get(id) === it) learning.delete(id);
+    });
+    learning.set(id, it);
+    return it;
+  }
+  async function learn_(id: string) {
     for (let turn = 0; !learnt.has(id); turn++) {
       try {
         const known = isOwn(id) ? await heardOwn(id) : new Float32Array(0);
@@ -2159,10 +2246,12 @@ async function main() {
     lips?.silence();
     alive?.hush();
     speech?.postMessage({ stop: true } satisfies Ask);
-    speaking = sampling = false;
+    speaking = sampling = plainly = false;
     speak.textContent = 'Speak';
   }
-  let warming: Promise<void> | undefined;
+  let warming: Promise<void> | undefined,
+    waited = false, // once is enough
+    plainly = false; // speaking with the simple mouth because the full face is not there yet
   /** The voice and the face of whoever is on the screen wake up while somebody is still writing, so that they speak as soon as the button is pressed. */
   function warm() {
     usedAt = performance.now();
@@ -2201,6 +2290,7 @@ async function main() {
     if (sampling) quiet();
     if (!line) return text.focus();
     if (isMe(who_) && weak) return void film(line);
+    if (typeof WebAssembly === 'undefined') return tell(STRICT);
     speak.textContent = 'Stop';
     made.pause();
     made.hidden = true;
@@ -2212,7 +2302,31 @@ async function main() {
     out();
     try {
       try {
-        await warm();
+        const up = warm();
+        if (isMe(who_) || alive) await up;
+        else {
+          // The voice does not wait for ever for the face.
+          setTimeout(() => {
+            if (now === job && speaking && !stats.first && !plainly && !alive && load.hidden) tell(`Waking up ${PEOPLE[who_].name}…`);
+          }, 2500);
+          const late = await Promise.race([
+            up.then(() => false),
+            learn(voice)
+              .then(() => wait(waited ? 0.5 : 12))
+              .then(() => true),
+          ]);
+          if (late && now === job && !alive) {
+            plainly = waited = true;
+            load.hidden = true;
+            await meanwhile();
+            tell(SOON);
+            void up
+              .catch(() => {})
+              .then(() => {
+                if (news.textContent === SOON) tell();
+              });
+          }
+        }
       } catch (e) {
         if (now !== job || !isMe(who_)) throw e;
         console.warn('live', e); // this device cannot draw them as they speak: then as a video
@@ -2299,8 +2413,17 @@ async function main() {
         if (asked_) return;
         asked_ = true;
         if (!held.length) return end();
-        body!.go(when => {
-          if (id !== job) return;
+        let begun = false;
+        // A face that does not answer must not keep the voice back.
+        setTimeout(() => {
+          if (begun || id !== job) return;
+          body!.hush();
+          start(performance.now() + 60);
+        }, 8000);
+        body!.go(start);
+        function start(when: number) {
+          if (begun || id !== job) return;
+          begun = true;
           at = moment(c, when);
           const n = held.length;
           for (const s of held.splice(0, n)) put(s);
@@ -2311,7 +2434,7 @@ async function main() {
             body!.over();
             setTimeout(end, Math.max(0, at - c.currentTime) * 1000 + 150);
           }
-        });
+        }
         if (ended) body!.over();
       }
       hear = t => {
@@ -3142,6 +3265,8 @@ async function main() {
     }
   }
   /** One's own photo: the voice is made here, the picture by the photo model. */
+  const STRICT =
+    'The extra security of your browser holds the voice back. In Edge: click “Added security” or the lock next to the address, switch off “Enhance security for this site”, then reload.';
   const SOON = 'A simple mouth for now. The full face is still loading, only this once…';
   /** A saved sentence in the chosen voice, spoken by whoever is on the screen. */
   async function sample(id: string) {
@@ -3152,6 +3277,7 @@ async function main() {
       }); // so that it is there when they are to speak
     if (isOwn(id)) return void introduce(isPlain(called(id)) ? 'Hello! This is my own voice.' : `Hello! This is ${called(id)} speaking.`);
     if (id.includes('+')) return void introduce(hello(id)); // a mix is made on the spot
+    if (typeof WebAssembly === 'undefined') return tell(STRICT);
     const mine = ++job;
     speaking = sampling = true;
     try {
@@ -3172,9 +3298,16 @@ async function main() {
           load.hidden = true;
           if (mine !== job) return;
           if (there) {
-            await rouse();
+            await Promise.race([rouse(), wait(waited ? 0.5 : 8)]);
             if (mine !== job) return;
+            if (!alive && good) {
+              plainly = waited = true;
+              await meanwhile();
+            }
           } else {
+            plainly = true;
+            await meanwhile();
+            if (mine !== job) return;
             tell(SOON);
             void facing()
               .catch(() => {})
@@ -3198,14 +3331,15 @@ async function main() {
         buffer.copyToChannel(x, 0);
         s.connect(c.destination);
         a.speech(x);
-        const when = await new Promise<number>(r => {
+        let when = await new Promise<number>(r => {
           a.go(r);
           a.over();
           setTimeout(() => r(0), 6000);
         });
-        if (mine !== job || !when) {
-          if (mine === job) quiet();
-          return;
+        if (mine !== job) return;
+        if (!when) {
+          a.hush(); // too slow for the lips this time: the voice is heard all the same
+          when = performance.now() + 60;
         }
         s.start(Math.max(0, moment(c, when)));
         sources.push(s);
