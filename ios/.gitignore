@@ -1,0 +1,5 @@
+Runtime/
+*.xcodeproj/
+Build/
+App/Assets.xcassets/
+*.xcarchive/

@@ -7,6 +7,7 @@ import type { Ask, Tell } from '../src/speech/worker';
 import * as keep from '../src/keep';
 import { colour } from '../src/speech/match';
 import * as own_brain from '../src/brain/brain';
+import { finishedMovie } from '../src/movie';
 import { choice as minds } from '../src/brain/choice';
 import { care, LOOK, NOTHING, rules, seeing, seen, SHOW, shown, sum } from '../src/brain/words';
 import { FILES as NANO } from '../src/speech/nano/files';
@@ -1675,7 +1676,32 @@ async function main() {
       told = o.performanceTime ? o.contextTime! + (when - o.performanceTime) / 1000 : plain_;
     return Math.abs(told - plain_) < 0.5 ? told : plain_;
   };
+  let capture: MediaRecorder | undefined, soundTrack: MediaStreamAudioDestinationNode | undefined;
+  function recordLine(c: AudioContext) {
+    const surface = (document.getElementById('alive') as HTMLCanvasElement | null) ?? canvas;
+    const stream = surface.captureStream(30);
+    soundTrack = c.createMediaStreamDestination();
+    stream.addTrack(soundTrack.stream.getAudioTracks()[0]);
+    const recorder = new MediaRecorder(stream, { mimeType: 'video/mp4', videoBitsPerSecond: 3500000 });
+    const chunks: Blob[] = [];
+    recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    recorder.onstop = async () => {
+      stream.getTracks().forEach(t => t.stop());
+      if (capture !== recorder || !chunks.length) return;
+      const file = await finishedMovie(chunks);
+      if (capture !== recorder) return;
+      clip = file;
+      save.hidden = false;
+    };
+    capture = recorder;
+  }
   function quiet() {
+    if (capture?.state === 'recording') {
+      const finished = capture;
+      finished.stream.getVideoTracks().forEach(track => track.stop());
+      setTimeout(() => { if (finished.state === 'recording') finished.stop(); }, 220);
+    }
+    soundTrack = undefined;
     job++;
     for (const s of sources) s.stop();
     sources = [];
@@ -1699,6 +1725,11 @@ async function main() {
     try {
       await rouse();
       if (now !== job) return;
+      if (import.meta.env.VITE_STANDALONE) {
+        save.hidden = true;
+        capture = undefined;
+        try { recordLine(out()); } catch { soundTrack = undefined; }
+      }
       await voiced(
         (async function* () {
           yield line;
@@ -1744,6 +1775,10 @@ async function main() {
           s = new AudioBufferSourceNode(c, { buffer });
         buffer.copyToChannel(sound, 0);
         s.connect(body ? c.destination : lips!.node);
+        if (soundTrack && capture) {
+          s.connect(soundTrack);
+          if (capture.state === 'inactive') capture.start();
+        }
         const soon = c.currentTime + 0.03;
         if (body && started && at < soon) body.pause(soon - at);
         if (body && started) body.speech(sound);
@@ -2536,6 +2571,49 @@ async function main() {
   });
   minded();
   $('mind').onclick = () => mind.open();
+  if (import.meta.env.VITE_STANDALONE) {
+    document.querySelector('header h1')!.textContent = 'Pocket Avatar';
+    $('brain').closest('details')!.hidden = true;
+    $('mind').lastElementChild!.textContent = 'On this iPhone · Works offline';
+    $('mind').removeAttribute('aria-haspopup');
+    $('mind').onclick = () => (window as any).webkit.messageHandlers.credits.postMessage('open');
+    $('private').querySelectorAll('p').forEach(p => p.remove());
+    $('all-gone').insertAdjacentHTML('beforebegin', '<p>Your photos, voice, conversations and camera frames are processed on this iPhone. Saved people and voices stay in the app. Only share videos you have permission to use.</p>');
+    $('soul').querySelector('p.small:last-child')?.replaceChildren('Each person keeps their own personality on this iPhone.');
+    document.querySelectorAll('a[href^="https:"]').forEach(a => a.removeAttribute('href'));
+    $('install').style.display = 'none';
+    const askHere = document.createElement('button');
+    askHere.className = 'wide';
+    askHere.style.marginTop = '10px';
+    askHere.id = 'ask-here';
+    askHere.textContent = 'Ask instead';
+    text.placeholder = 'Type a line to speak or a question to ask';
+    save.before(askHere);
+    askHere.onclick = async () => {
+      const said = text.value.trim();
+      if (!said) return text.focus();
+      if (speaking || ear) return;
+      const before = job;
+      askHere.disabled = true;
+      askHere.textContent = 'Thinking…';
+      try {
+        await own_brain.begin('small');
+        const stop = AbortSignal.timeout(45000);
+        let answer = '';
+        for await (const sentence of own_brain.say({system: `You are ${self().name}. ${self().role ?? ''} Answer in one short sentence.`, past: [], said, most: 60}, stop)) answer += ' ' + sentence;
+        if (!answer.trim()) throw new Error('No reply');
+        if (before !== job || ear || text.value.trim() !== said) return;
+        text.value = answer.trim().slice(0, 400);
+        await say();
+      } catch (error) {
+        console.warn(error);
+        tell('Couldn’t answer on this device. Try again or use Speak.');
+      } finally {
+        askHere.disabled = false;
+        askHere.textContent = 'Ask instead';
+      }
+    };
+  }
   live.onclick = () => {
     soul();
     void call();
@@ -2771,6 +2849,14 @@ async function main() {
   }
   let clip: File | undefined;
   save.onclick = async () => {
+    if (import.meta.env.VITE_STANDALONE) {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(clip!);
+      link.download = 'Pocket Avatar.mp4';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 120000);
+      return;
+    }
     if (navigator.canShare?.({ files: [clip!] }) && navigator.maxTouchPoints > 1)
       return void navigator.share({ files: [clip!] }).catch(() => {});
     Object.assign(document.createElement('a'), { href: made.src, download: clip!.name }).click();
@@ -2865,7 +2951,7 @@ async function main() {
     } else newer_();
   }
   // As an app: opens at once, works without a connection, and keeps what is one's own for longer.
-  if (!import.meta.env.DEV) void navigator.serviceWorker?.register(`${base}sw.js`).catch(e => console.warn('app', e));
+  if (!import.meta.env.DEV && !import.meta.env.VITE_STANDALONE) void navigator.serviceWorker?.register(`${base}sw.js`).catch(e => console.warn('app', e));
   const app = matchMedia('(display-mode: standalone)').matches || !!(navigator as { standalone?: boolean }).standalone,
     add = $<HTMLButtonElement>('install');
   addEventListener('beforeinstallprompt', e => {

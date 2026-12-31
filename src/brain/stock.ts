@@ -215,8 +215,11 @@ export async function fill(k: Kind, share: (bytes: number) => void, stop: AbortS
 }
 /** One file, put together again while it is read. */
 export async function file(k: Kind, f: string): Promise<Response | undefined> {
+  if (import.meta.env.VITE_STANDALONE && ['onnx/embed_tokens.onnx','onnx/embed_tokens.onnx_data'].includes(f)) return fetch(from(MODELS[k], f));
+  if (import.meta.env.VITE_STANDALONE && f.includes('_q4.') && MODELS[k].files[f.replace('_q4.', '_q4f16.')]) return fetch(from(MODELS[k], f));
   const m = MODELS[k].files[f];
   if (!m) return;
+  if (import.meta.env.VITE_STANDALONE) return fetch(from(MODELS[k], f));
   const c = await store(k);
   let i = 0;
   return new Response(

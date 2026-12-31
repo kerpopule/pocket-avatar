@@ -42,6 +42,9 @@ export async function choice({
   const box = $<HTMLDialogElement>('thinker'),
     list = $('brains'),
     say = $('brain-say');
+  if (import.meta.env.VITE_STANDALONE) {
+    return { local: 'small' as Kind, busy: false, trying(_: boolean) {}, open(_why?: string) {} };
+  }
   const KINDS: Kind[] = phone ? ['small'] : ['small', 'big'],
     here = new Set<Kind>(); // here: with voices and people, not only the model
   let mind: Mind = 'net',

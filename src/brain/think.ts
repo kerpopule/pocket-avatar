@@ -74,10 +74,11 @@ async function start(k: Kind) {
   const { name, rev } = MODELS[k],
     into = () => {}; // with somebody who listens, a file is read into its place piece by piece; without, it is held twice
   processor = await AutoProcessor.from_pretrained(name, { revision: rev, progress_callback: into });
+  const cpu = import.meta.env.VITE_STANDALONE && !(await navigator.gpu?.requestAdapter().catch(() => null))?.features.has('shader-f16');
   model = await AutoModelForImageTextToText.from_pretrained(name, {
     revision: rev,
-    dtype: 'q4f16',
-    device: 'webgpu',
+    dtype: cpu ? { embed_tokens: 'fp32', decoder_model_merged: 'q4', vision_encoder: 'q4' } : 'q4f16',
+    device: cpu ? 'wasm' : 'webgpu',
     progress_callback: into,
   });
   await answer({ job: -1, system: 'Say hi.', past: [], said: 'Hi', most: 2 }); // the first run prepares the chip
