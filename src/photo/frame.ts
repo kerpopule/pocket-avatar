@@ -2,6 +2,7 @@
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
 import { runtime } from '../assets';
 import { file } from './files';
+import { canvas as shelf } from './shelf';
 /** head: the square a headshot is cut from; body: how far down the photo goes. */
 export type Frame = { head: [x: number, y: number, side: number]; body?: 'half' | 'whole' };
 
@@ -9,6 +10,7 @@ export type Frame = { head: [x: number, y: number, side: number]; body?: 'half' 
 export async function joints(of: ImageData): Promise<Float32Array | undefined> {
   const find = await PoseLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(runtime('vision').replace(/\/$/, '')), {
     baseOptions: { modelAssetBuffer: await file('bones', () => {}), delegate: 'CPU' },
+        canvas: shelf(),
     runningMode: 'IMAGE',
     numPoses: 1,
   });

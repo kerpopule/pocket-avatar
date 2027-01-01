@@ -83,7 +83,7 @@ const talk = await avatar.converse({
 
 | | |
 |---|---|
-| `createAvatar(element, options)` | `character`, `photo` (file, picture or address), `voice`, `clear` and `show` (see below), `keep` (a name under which a photo stays learnt in this browser), `credit`, `label`, `progress` |
+| `createAvatar(element, options)` | `character`, `photo` (file, picture or address), `voice`, `clear` and `show` (see below), `keep` (a name under which a photo stays learnt in this browser), `credit`, `label`, `processor` (see [below](#without-a-graphics-card)), `progress` |
 | `avatar.speak(text)` | Says it. Also takes a stream of text, so it can begin before an answer is complete |
 | `avatar.play(sound)` | The lips follow any recording, in any language |
 | `avatar.converse({ brain })` | Listens, lets you think in the middle of a sentence, answers, nods while you speak, and can be interrupted |
@@ -221,7 +221,9 @@ What it cannot do well yet: a few very fine hairs get lost when the background i
 
 Nothing to switch on: where the browser has no usable graphics chip, or the chip gives up, the processor draws the same full face. The painter is small enough for that. It is written in C ([`pen.c`](src/photo/pen/pen.c)) and runs as WebAssembly in up to four workers, each drawing a picture for a moment a little ahead, so it needs no special headers. On a desktop PC with an Intel Core i3-12100F it draws about 20 pictures a second, on an Apple M-series Mac about 25, which is all that is planned. A computer that is too slow for it gets the simple mouth instead.
 
-Learning a new photo needs the big network once for eight or nine pictures. On the processor ([`big.c`](src/photo/pen/big.c)) that took 20 to 45 seconds on the Mac and about a minute on that PC, instead of a few seconds. In Edge on Windows the whole browser then took up to 2.7 GB of memory, and up to 2.3 GB while only talking. After that the photo talks like everybody else. Films are saved without a graphics chip too.
+Learning a new photo needs the big network once for eight or nine pictures. On the processor ([`big.c`](src/photo/pen/big.c)) that took 20 to 45 seconds on the Mac and about a minute on that PC, instead of a few seconds. In Edge on Windows the whole browser then took up to 2.7 GB of memory, and up to 2.3 GB while only talking. After that the photo talks like everybody else. Films are saved without a graphics chip too. It needs no WebGL either.
+
+If the graphics chip is busy with a game or a language model, leave it alone: `createAvatar(element, { processor: true })`, or `<pocket-avatar processor>`. Then the processor draws, learns photos, saves films and makes the voices, although there is a chip. It cannot be switched while somebody is there; make the avatar again.
 
 ### Slow computers
 

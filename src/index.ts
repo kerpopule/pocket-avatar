@@ -72,6 +72,8 @@ export type Options = {
   show?: Show;
   /** The words "Made with AI" on the picture. */
   label?: boolean;
+  /** Leaves the graphics chip alone although there is one, for a game or a language model: the processor draws, learns photos, saves films and speaks. */
+  processor?: boolean;
 };
 export type State = 'loading' | 'listening' | 'thinking' | 'speaking' | 'ended';
 export type Talk = { stop(): void; readonly past: Turn[] };
@@ -192,7 +194,7 @@ export class Avatar {
           this.engine = new PhotoAvatar((step: Step, share) => {
             if (step === 'load') this.options.progress?.('face', share);
           });
-          this.engine.cpu = await chipless();
+          this.engine.cpu = (!!this.options.processor && possible()) || (await chipless());
           await this.engine.load();
         }
         this.engine.thrifty = !!this.options.thrifty;
@@ -556,6 +558,7 @@ export class Avatar {
           this.voicer?.terminate();
           this.voicer = undefined;
         };
+      if (far && this.options.processor) w.postMessage({ spare: true });
       w.onmessage = ({ data }: MessageEvent<Tell>) => {
         if ('share' in data) this.options.progress?.('voice', data.share);
         else if ('voice' in data) this.learnt.get(data.voice)?.ok();

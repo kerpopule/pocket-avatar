@@ -236,7 +236,7 @@ export class Pen {
     }
     const photo = this.room(1 << 22),
       photo2 = this.room(1 << 22);
-    this.look = this.put(new Int32Array([rgb, place, much, paint0, paint1, fix1, box, photo, photo2, 0, 0, 0]));
+    this.look = this.put(new Int32Array([rgb, place, much, paint0, paint1, fix1, box, photo, photo2, 0, 0, 0, 0]));
     this.at = { film, points, eight, box, own, tex, tex2, low, low2, lids, sheet, mouths, lead, photo, photo2 };
   }
   /** Who is drawn; once for each Pen. */
@@ -274,7 +274,7 @@ export class Pen {
       const { behind, loose } = who.plate,
         a = this.put(behind),
         b = this.put(loose);
-      new Int32Array(this.memory.buffer, this.look + 36, 3).set([a, b, Math.sqrt(behind.length / 4)]);
+      new Int32Array(this.memory.buffer, this.look + 36, 4).set([a, b, Math.sqrt(behind.length / 4), Math.sqrt(loose.length / 4)]);
     }
   }
   /** What the canvas shows, as in light.ts, at the most `most` pixels long. */

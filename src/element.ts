@@ -1,4 +1,5 @@
 // <pocket-avatar character="mara"></pocket-avatar>, or photo="me.jpg", and voice="af_heart". Then: element.speak('Hello!')
+// With processor the graphics chip is left alone.
 // With show="head", "bust", "half" or "whole" there is no background: what lies behind the element shows through. It then needs a height.
 import { createAvatar, type Avatar, type Character, type Options } from './index';
 
@@ -15,6 +16,7 @@ export class PocketAvatar extends HTMLElement {
       credit: this.getAttribute('credit') !== 'off',
       label: this.getAttribute('label') !== 'off',
       clear: this.hasAttribute('show'),
+      processor: this.hasAttribute('processor'),
       progress: (what, share) => this.dispatchEvent(new CustomEvent('progress', { detail: { what, share } })),
     }).then(a => {
       if (mine !== this.made) {

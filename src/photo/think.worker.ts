@@ -3,6 +3,7 @@
 import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
 import { asset, runtime, told } from '../assets';
 import { load, PY, RUN } from './files';
+import { canvas as shelf } from './shelf';
 
 /** Pixels or sound that Python gets as an array of its own. */
 export type Grid = { grid: ArrayBufferView; of: 'uint8' | 'float32'; shape: number[] };
@@ -81,6 +82,7 @@ async function ready({ seen, start, start2 }: { seen: Uint8Array; start: Uint8Ar
       FilesetResolver.forVisionTasks(runtime('vision').replace(/\/$/, '')).then(f =>
         FaceLandmarker.createFromOptions(f, {
           baseOptions: { modelAssetBuffer: seen, delegate: 'CPU' },
+        canvas: shelf(),
           runningMode: 'IMAGE',
           numFaces: 2,
         }),

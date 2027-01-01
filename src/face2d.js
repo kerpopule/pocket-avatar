@@ -1,37 +1,10 @@
 // @ts-nocheck
-// A ready-made person speaking live on any phone: one small looping video holds her face and, beside it, her mouth in twelve shapes for every moment.
-// The voice comes with the time of each sound; the graphics chip only mixes the right mouths into the picture. Nothing is computed by AI here.
-export function liveFace(canvas, video) {
-  const S = 640,
-    CW = 320,
-    CH = 216,
-    VW = 1280,
-    VH = 1072;
-  const AT = {
-      REST: [640, 0],
-      PBM: [960, 0],
-      FV: [640, 216],
-      UW: [960, 216],
-      OW: [0, 640],
-      SH: [320, 640],
-      S: [640, 640],
-      IY: [960, 640],
-      O1: [0, 856],
-      O2: [320, 856],
-      O3: [640, 856],
-      O4: [960, 856],
-    },
-    NAMES = Object.keys(AT);
-  const STEPS = [
-    ['REST', 0],
-    ['O1', 0.05],
-    ['O2', 0.1],
-    ['O3', 0.155],
-    ['O4', 0.215],
-  ];
-  const gl = canvas.getContext('webgl', { alpha: false, antialias: false });
+import { flat } from './flat';
+/** The graphics chip takes a picture of the film, and mixes up to four mouths into it. */
+function chip(canvas) {
+  const S = canvas.width,
+    gl = canvas.getContext('webgl', { alpha: false, antialias: false });
   if (!gl) return null;
-  canvas.width = canvas.height = S;
   gl.viewport(0, 0, S, S);
   const sh = (t, s) => {
       const o = gl.createShader(t);
@@ -74,6 +47,49 @@ if(e.x>3.&&e.y>3.){vec3 m=vec3(0.);for(int i=0;i<4;i++)m+=c[i].z*at(c[i].xy+r);v
   const uni = gl.getUniformLocation(pr, 'c'),
     ub = gl.getUniformLocation(pr, 'b');
   gl.uniform2f(ub, 165, 339);
+  return {
+    place: (x, y) => gl.uniform2f(ub, x, y),
+    film: video => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, video),
+    paint(u) {
+      gl.uniform4fv(uni, u);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    },
+  };
+}
+
+// A ready-made person speaking live on any phone: one small looping video holds her face and, beside it, her mouth in twelve shapes for every moment.
+// The voice comes with the time of each sound; the graphics chip only mixes the right mouths into the picture. Nothing is computed by AI here.
+export function liveFace(canvas, video) {
+  const S = 640,
+    CW = 320,
+    CH = 216,
+    VW = 1280,
+    VH = 1072;
+  const AT = {
+      REST: [640, 0],
+      PBM: [960, 0],
+      FV: [640, 216],
+      UW: [960, 216],
+      OW: [0, 640],
+      SH: [320, 640],
+      S: [640, 640],
+      IY: [960, 640],
+      O1: [0, 856],
+      O2: [320, 856],
+      O3: [640, 856],
+      O4: [960, 856],
+    },
+    NAMES = Object.keys(AT);
+  const STEPS = [
+    ['REST', 0],
+    ['O1', 0.05],
+    ['O2', 0.1],
+    ['O3', 0.155],
+    ['O4', 0.215],
+  ];
+  canvas.width = canvas.height = S;
+  const art = chip(canvas) ?? flat(canvas);
+  if (!art) return null;
 
   // a target is a shape by name or, for open mouths, a number: how far open. Two-part vowels glide.
   const T = {};
@@ -240,7 +256,7 @@ if(e.x>3.&&e.y>3.){vec3 m=vec3(0.);for(int i=0;i<4;i++)m+=c[i].z*at(c[i].xy+r);v
     if (!fresh && lips === put_ && drawn) return;
     if (fresh) {
       try {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, video);
+        art.film(video);
       } catch {
         return;
       }
@@ -250,15 +266,14 @@ if(e.x>3.&&e.y>3.){vec3 m=vec3(0.);for(int i=0;i<4;i++)m+=c[i].z*at(c[i].xy+r);v
       free = t + Math.min(500, cost * 2);
     }
     put_ = lips;
-    gl.uniform4fv(uni, u);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    art.paint(u);
     if (!drawn++) canvas.classList.add('on');
   }
   return {
     plan,
     mouth,
     box(x, y) {
-      gl.uniform2f(ub, x, y);
+      art.place(x, y);
       last = -1;
       put_ = '';
     },

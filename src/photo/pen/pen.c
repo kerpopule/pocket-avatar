@@ -135,8 +135,8 @@ OUT void eyes_paint(const float *x, const float *eight, const float *much, const
     S(fix + 4, D(0)); fix[4] = (x[16] * .5f + close * (cut[11 * 4 + 2] + (cut[12 * 4 + 2] - cut[11 * 4 + 2]) * right - s)) * own; fix[5] = x[17] * .5f * own;
   }
 }
-/** Everything a finished pixel is made of. behind, loose: what is behind the person, BN x BN, or nothing. */
-typedef struct { const float *rgb, *place, *much, *paint0, *paint1, *fix1, *box; const u8 *photo, *photo2, *behind, *loose; i32 bn; } Look;
+/** Everything a finished pixel is made of. behind, loose: what is behind the person, BN x BN and LN x LN, or nothing. */
+typedef struct { const float *rgb, *place, *much, *paint0, *paint1, *fix1, *box; const u8 *photo, *photo2, *behind, *loose; i32 bn, ln; } Look;
 IN float rim(float a, float b, float w, float h) { float x = lim(mn(a, w - a) * .25f, 0, 1), y = lim(mn(b, h - b) * .25f, 0, 1), q = x * y; return q * q * (3 - 2 * q); }
 /** The parts that change, at a spot of the face picture (256 across): where it comes from, how much of the first picture, colour, and the mouth laid over. */
 IN void now(const Look *l, float X, float Y, float *t, float *s, V *c, V *lay, float *al) {
@@ -152,7 +152,7 @@ OUT void face(const Look *l, u8 *to, const u8 *mask, const u8 *back, int W, int 
   for (int j = 0; j < H; j++) for (int i = 0; i < W; i++, to += 4, mask++, back += 4) {
     if (!*mask) continue; float X = X0 + Xx * i + Xy * j, Y = Y0 + Yx * i + Yy * j, t[4] A, s, al; V c, lay; now(l, X, Y, t, &s, &c, &lay, &al);
     if (al < .998f) { V first = s > .002f || l->behind ? skin(l->photo, X, Y, t[0], t[1]) : D(0), p = s < .998f ? MAD(skin(l->photo2, X, Y, t[2], t[3]), D(1 - s), MUL(first, D(s))) : first;
-      if (l->behind) { float n = l->bn / 256.f, x = (X + 128 * t[0]) * n - .5f, y = (Y + 128 * t[1]) * n - .5f; float own = wasm_f32x4_extract_lane(pic(l->behind, l->bn, l->bn, x, y), 3); c = MUL(c, D(own)); if (own < .998f) { V o = pic(l->loose, l->bn, l->bn, x, y), here = pic(l->behind, l->bn, l->bn, X * n - .5f, Y * n - .5f); float a = wasm_f32x4_extract_lane(o, 3); c = MAD(SUB(here, MAD(first, D(a), MUL(o, D(1 - a)))), D(1 - own), c); } }
+      if (l->behind) { float n = l->bn / 256.f, x = (X + 128 * t[0]) * n - .5f, y = (Y + 128 * t[1]) * n - .5f; float own = wasm_f32x4_extract_lane(pic(l->behind, l->bn, l->bn, x, y), 3); c = MUL(c, D(own)); if (own < .998f) { float r = (float)l->ln / l->bn; V o = pic(l->loose, l->ln, l->ln, (x + .5f) * r - .5f, (y + .5f) * r - .5f), here = pic(l->behind, l->bn, l->bn, X * n - .5f, Y * n - .5f); float a = wasm_f32x4_extract_lane(o, 3); c = MAD(SUB(here, MAD(first, D(a), MUL(o, D(1 - a)))), D(1 - own), c); } }
       c = wasm_f32x4_pmin(D(1), wasm_f32x4_pmax(D(0), ADD(c, p))); if (al > 0) c = MAD(lay, D(al), MUL(c, D(1 - al))); } else c = lay;
     if (*mask < 255) { float k = *mask / 255.f; c = MAD(c, D(k), MUL(MUL(bytes(back), D(1 / 255.f)), D(1 - k))); }
     put(to, c); to[3] = 255;

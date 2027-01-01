@@ -213,9 +213,10 @@ async function speak(e: Engine, text: string, name: string, seed: number): Promi
 }
 
 let engine: Promise<Engine> | undefined,
+  spared = false, // the graphics chip is wanted for something else
   job = 0;
 const engine_ = () =>
-  (engine ??= able().then(chip =>
+  (engine ??= (spared ? Promise.resolve(false) : able()).then(chip =>
     start(chip).catch(e => {
       if (!chip) throw e;
       console.warn('voice', e);
@@ -262,7 +263,8 @@ async function say(text: string, name: string, mine: number, more?: boolean) {
   if (!more) tell({ job: mine, end: true });
 }
 let line: Promise<unknown> = Promise.resolve(); // one thing at a time
-self.onmessage = ({ data }: MessageEvent<Ask>) => {
+self.onmessage = ({ data }: MessageEvent<Ask | { spare: boolean }>) => {
+  if ('spare' in data) return void (spared = data.spare);
   if ('stop' in data) {
     job = 0;
     return;

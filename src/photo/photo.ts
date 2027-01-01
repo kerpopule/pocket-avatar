@@ -23,6 +23,7 @@ import {
   type Own,
   type Step,
 } from './files';
+import { canvas as shelf } from './shelf';
 import type { Do, Done } from './nets.worker';
 import type { Made } from '../keep.worker';
 import type { Alone } from './alone';
@@ -166,6 +167,7 @@ export class PhotoAvatar {
     try {
       this.cut ??= await ImageSegmenter.createFromOptions(await FilesetResolver.forVisionTasks(runtime('vision').replace(/\/$/, '')), {
         baseOptions: { modelAssetBuffer: await file('cut', () => {}), delegate: 'CPU' },
+        canvas: shelf(),
         runningMode: 'IMAGE',
         outputConfidenceMasks: true,
         outputCategoryMask: false,
