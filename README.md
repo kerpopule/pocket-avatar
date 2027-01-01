@@ -221,7 +221,7 @@ What it cannot do well yet: a few very fine hairs get lost when the background i
 
 Nothing to switch on: where the browser has no usable graphics chip, or the chip gives up, the processor draws the same full face. The painter is small enough for that. It is written in C ([`pen.c`](src/photo/pen/pen.c)) and runs as WebAssembly in up to four workers, each drawing a picture for a moment a little ahead, so it needs no special headers. On a desktop PC with an Intel Core i3-12100F it draws about 20 pictures a second, on an Apple M-series Mac about 25, which is all that is planned. A computer that is too slow for it gets the simple mouth instead.
 
-Learning a new photo needs the big network once for eight or nine pictures. On the processor ([`big.c`](src/photo/pen/big.c)) that took 20 to 45 seconds on the Mac and about a minute on that PC, instead of a few seconds, and up to 1.7 GB of memory while it lasts. After that the photo talks like everybody else. Films are saved without a graphics chip too.
+Learning a new photo needs the big network once for eight or nine pictures. On the processor ([`big.c`](src/photo/pen/big.c)) that took 20 to 45 seconds on the Mac and about a minute on that PC, instead of a few seconds. In Edge on Windows the whole browser then took up to 2.7 GB of memory, and up to 2.3 GB while only talking. After that the photo talks like everybody else. Films are saved without a graphics chip too.
 
 ### Slow computers
 
