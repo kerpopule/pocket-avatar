@@ -169,7 +169,7 @@ The voice decides the language. `hi:F1` speaks Hindi, and a talk with it is hear
 ```js
 const avatar = await createAvatar(box, { character: 'mara', voice: 'hi:F1' });
 await avatar.speak('नमस्ते! आज आप कैसे हैं?');
-await avatar.converse({ brain: onDevice({ name: 'Mara', language: 'Hindi' }) }); // or server(), openAI()
+await avatar.converse({ brain: onDevice({ name: 'Mara', language: 'Hindi', she: true }) }); // or server(), openAI()
 ```
 
 `languages` lists all 31, `voices` the ten voices of each (`F1` to `F5`, `M1` to `M5`). It all runs in the browser. The voices are [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) by Supertone, whose licence allows commercial use and asks you to pass on its [use restrictions](https://huggingface.co/darlow/pocket-avatar/blob/main/speech/world/LICENSE). Copying your own voice works in English for now.
@@ -220,6 +220,13 @@ What it cannot do well yet: a few very fine hairs get lost when the background i
 ### Slow computers
 
 The app finds out how fast a browser really is. Where the full face would only hold up the page, a simple mouth speaks, and where our voices are made slower than they are heard, the computer's own voice takes over. The usual reason is the extra security of Edge, which runs WebAssembly more than ten times slower: click the lock next to the address, switch off "Enhance security for this site", then reload.
+
+The voices use up to four processor cores on a page that is served with these two headers. It helps most where there is no graphics chip. Pictures and films from other websites then need `crossorigin="anonymous"`:
+
+```
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: require-corp
+```
 
 ## Please be decent
 

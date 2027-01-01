@@ -6,6 +6,7 @@ import { FIRM } from './files';
 import type { PhotoAvatar } from './photo';
 import type { Do, Done } from './nets.worker';
 import { Mouth } from './mouth';
+import type { Plan } from './think';
 
 const PIC = 40,
   WIN = 80,
@@ -19,7 +20,7 @@ export class PhotoLive {
   private mouth = new Mouth();
   private jobs = new Map<number, { ok(x: any): void; no(e: Error): void }>();
   private last = 0;
-  private plan: any;
+  private plan!: Plan;
   private photo?: PhotoAvatar;
   private alive = true;
   private zero = 0;
@@ -250,7 +251,7 @@ export class PhotoLive {
       quiet = !this.talks.some(t => t.at < e + 5 && t.at + t.n / 960 > s - 8);
     if (this.quick) {
       // everything on the processor: the graphics chip only draws
-      const want = this.plan.begin(undefined, s, ...this.said(s)),
+      const want = await this.plan.begin(undefined, s, ...this.said(s)),
         t1 = performance.now(),
         got = await this.mouth.ask(this.wave(s - BEFORE, BEFORE + WIN + 5), BEFORE, e - s, {
           cond: want.aud_cond.data,
@@ -258,18 +259,18 @@ export class PhotoLive {
         }),
         t2 = performance.now();
       if (!got?.motion) throw new Error('movement');
-      const plan = this.plan.accept(got.motion, e, this.voice(s, e), quiet ? undefined : got.lips, 0),
+      const plan = await this.plan.accept(got.motion, e, this.voice(s, e), quiet ? undefined : got.lips, 0),
         t3 = performance.now();
       return this.told(plan, e, { begin: t1 - t0, hear: t2 - t1, accept: t3 - t2 });
     }
     const lips = quiet ? undefined : this.mouth.say(this.wave(s - BEFORE, BEFORE + e - s + 5), BEFORE, e - s);
     const feel = await this.work({ feel: this.wave(s - BEFORE, BEFORE + WIN) }),
       t1 = performance.now();
-    const want = this.plan.begin(feel, s, ...this.said(s)),
+    const want = await this.plan.begin(feel, s, ...this.said(s)),
       t2 = performance.now(),
       motion = await this.work({ act: { kp_cond: want.kp_cond.data, aud_cond: want.aud_cond.data, seed: 1 } }),
       t3 = performance.now();
-    const got = this.plan.accept(motion, e, this.voice(s, e), await lips, this.seen.sharp ? 0 : FIRM),
+    const got = await this.plan.accept(motion, e, this.voice(s, e), await lips, this.seen.sharp ? 0 : FIRM),
       t4 = performance.now();
     await this.told(got, e, { hear: t1 - t0, begin: t2 - t1, act: t3 - t2, accept: t4 - t3 });
   }

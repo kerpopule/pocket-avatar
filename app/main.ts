@@ -141,6 +141,7 @@ async function main() {
     still = $<HTMLImageElement>('still'),
     made = $<HTMLVideoElement>('made');
   const quietly = Object.assign(document.createElement('video'), {
+    crossOrigin: 'anonymous', // a page with the headers for several cores (README) refuses what comes from elsewhere without it
     id: 'quietly',
     muted: true,
     loop: true,
@@ -189,7 +190,8 @@ async function main() {
       n = Math.min(mine_.length, FIRST) + FEW,
       few = wide || all.length <= n + 1 ? all : [...mine_.slice(0, FIRST).map(p => p.id), ...all.slice(mine_.length, mine_.length + FEW)];
     if (few !== all && !few.includes(who_)) few[isMe(who_) ? Math.min(mine_.length, FIRST) - 1 : few.length - 1] = who_;
-    const face_ = (src: string) => Object.assign(new Image(), { src, alt: '', decoding: 'async', draggable: false }),
+    const face_ = (src: string) =>
+        Object.assign(new Image(), { crossOrigin: 'anonymous', src, alt: '', decoding: 'async', draggable: false }),
       thumb = (id: string) => face_(me_(id)?.small ?? asset(`people/${id}.jpg`)),
       before = $('people').children.length;
     choice(
@@ -332,7 +334,7 @@ async function main() {
       }
     }
     src ??= picture!;
-    const there = await Object.assign(new Image(), { src })
+    const there = await Object.assign(new Image(), { crossOrigin: 'anonymous', src })
       .decode()
       .then(
         () => true,
@@ -369,7 +371,7 @@ async function main() {
             : asset(`people/${id}-room.jpg`)
           : undefined;
     if (u)
-      await Object.assign(new Image(), { src: u })
+      await Object.assign(new Image(), { crossOrigin: 'anonymous', src: u })
         .decode()
         .catch(() => {});
     return u ? `center / cover no-repeat url("${u}")` : 'none';
@@ -973,7 +975,7 @@ async function main() {
     const pic = $('naming-pic');
     pic.className = v ? 'voice' : '';
     if (v) pic.innerHTML = MIC_;
-    else pic.replaceChildren(Object.assign(new Image(), { src: me_(id)!.small, alt: '' }));
+    else pic.replaceChildren(Object.assign(new Image(), { crossOrigin: 'anonymous', src: me_(id)!.small, alt: '' }));
     newName.value = it.name;
     naming.querySelector('form')!.onsubmit = () => {
       if (v) nameVoice(id, newName.value);
@@ -3009,7 +3011,7 @@ async function main() {
   const self = (): Who => ({
     name: PEOPLE[who_]?.name ?? (named() || 'Me'),
     ...(role_().role ? { role: role_().role } : {}),
-    ...(tongue !== 'en' ? { language: TONGUES[tongue].name } : {}),
+    ...(tongue !== 'en' ? { language: TONGUES[tongue].name, ...(isOwn(voice) ? {} : { she: woman(voice) }) } : {}), // many languages say it differently
   });
   function setRole(id: string, r: keep.Role) {
     const p = me_(id);

@@ -3,7 +3,7 @@
 // Adapted from their browser/web/engine.js. Changed: no WebAssembly stack switching; the 3D convolutions of two networks are stored as
 // equal 2D ones, half precision , which Safari needs and all browsers like; networks leave the memory after use.
 import nets_worker_ from './nets.worker.ts?worker&url';
-import { FaceLandmarker, FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
+import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision';
 import { halo, sharper, type Halo } from './halo';
 import { joints } from './frame';
 import { FADE, framed, looks, type Pack, type Show, type Told } from './light';
@@ -15,9 +15,7 @@ import {
   FOR_PHOTOS,
   FIRM,
   HZ,
-  load,
   NAMES,
-  PY,
   RUN,
   type Feeds,
   type Maps,
@@ -29,7 +27,9 @@ import type { Do, Done } from './nets.worker';
 import type { Made } from '../keep.worker';
 import type { Alone } from './alone';
 import { Mouth } from './mouth';
-import { asset, crew, runtime } from '../assets';
+import { Think } from './think';
+import type { Grid } from './think.worker';
+import { crew, runtime } from '../assets';
 export type { Step } from './files';
 
 /** The light painter opens the mouth less far than the big network; asked for a fifth more, both open it equally far (measured on films). */
@@ -79,12 +79,9 @@ export class PhotoAvatar {
       this.busy.delete(what);
     }
   }
-  private py: any;
-  private seen!: FaceLandmarker;
-  private kw: any;
-  private avatar: any;
+  /** Python and the finder of faces, on a thread of their own. */
+  private think!: Think;
   private look?: ArrayBufferView;
-  private others?: boolean;
   private pic!: { rgb: Uint8Array; w: number; h: number };
   private maps!: Maps;
   constructor(private tell: (step: Step, share: number) => void = () => {}) {}
@@ -97,44 +94,8 @@ export class PhotoAvatar {
       sum += n;
       this.tell('load', sum / all);
     };
-    // The runtimes fetch their own files; they get the ones that are already here.
-    const held = new Map<string, Uint8Array>(),
-      fetch_ = window.fetch;
-    window.fetch = async (what, how) => {
-      const url = what instanceof Request ? what.url : String(what),
-        name = url.startsWith(runtime('pyodide')) || url.startsWith(runtime('vision')) ? url.split('/').at(-1)! : '',
-        b = held.get(name);
-      return b
-        ? new Response(b as Uint8Array<ArrayBuffer>, {
-            headers: {
-              'content-type': name.endsWith('.wasm')
-                ? 'application/wasm'
-                : name.endsWith('.json')
-                  ? 'application/json'
-                  : 'application/octet-stream',
-            },
-          })
-        : fetch_.call(window, what, how);
-    };
-    const python = (async () => {
-      for (const [f, size] of RUN)
-        held.set(f, await this.watch(f, load(runtime(f.startsWith('vision') ? 'vision' : 'pyodide') + f, size, got)));
-      const { loadPyodide } = await import(/* @vite-ignore */ `${runtime('pyodide')}pyodide.mjs`),
-        py: any = await this.watch('python', loadPyodide({ indexURL: runtime('pyodide') }));
-      await this.watch('packages', py.loadPackage(['numpy', 'opencv-python']));
-      await Promise.all(
-        PY.map(async f => {
-          const from = asset(`photo/py/${f}`),
-            r = await fetch(from).catch(() => fetch(from)),
-            to = `/home/pyodide/${f.replace('-7.', '.')}`;
-          if (!r.ok) throw new Error(`load ${f}`);
-          const b = new Uint8Array(await r.arrayBuffer());
-          py.FS.mkdirTree(to.slice(0, to.lastIndexOf('/')));
-          py.FS.writeFile(to, b);
-        }),
-      );
-      return py;
-    })();
+    const think = (this.think = new Think(got, this.busy)),
+      python = think.python();
     python.catch(() => {
       /* it is thrown where it is awaited */
     });
@@ -145,27 +106,13 @@ export class PhotoAvatar {
         const b = await this.watch(n, file(n, got));
         if (n === 'seen' || n === 'start' || n === 'start2') small[n] = b;
       }
-      await python.catch(() => {
-        /* it is thrown below */
-      });
-      await this.watch('mesh files', this.look_(small.seen!));
-      this.py = await python;
-    } finally {
-      window.fetch = fetch_;
-      held.clear();
+      await python;
+      await think.ready({ seen: small.seen!, start: small.start!, start2: small.start2! });
+    } catch (e) {
+      think.stop();
+      throw e;
     }
-    (globalThis as any).thMesh = (rgb: Uint8Array, w: number, h: number) => this.mesh(rgb, w, h);
-    this.py = this.py.pyimport('photo_avatar');
-    this.kw = this.py.load_defaults(new TextDecoder().decode(small.start2), small.start);
     this.times.load = performance.now() - t;
-  }
-
-  private async look_(model: Uint8Array) {
-    this.seen = await FaceLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(runtime('vision').replace(/\/$/, '')), {
-      baseOptions: { modelAssetBuffer: model, delegate: 'CPU' },
-      runningMode: 'IMAGE',
-      numFaces: 2,
-    });
   }
   /** Keeps nothing in memory that only a film or `packed()` would need: the drawing thread gets the pictures themselves, not a copy. */
   thrifty = false;
@@ -211,25 +158,6 @@ export class PhotoAvatar {
   /** Python asks, a network answers. */
   private ask(net: Name, f: Feeds): Promise<Feeds> {
     return this.work({ net, feeds: f });
-  }
-  private mesh(rgb: Uint8Array, w: number, h: number) {
-    const all = new Uint8ClampedArray(w * h * 4);
-    for (let i = 0, j = 0; j < all.length; i += 3, j += 4) {
-      all[j] = rgb[i];
-      all[j + 1] = rgb[i + 1];
-      all[j + 2] = rgb[i + 2];
-      all[j + 3] = 255;
-    }
-    // the biggest face is the one that will talk; whether there is another person is noted for the first look at a photo
-    const size = (f: { x: number; y: number }[]) => {
-        const X = f.map(p => p.x),
-          Y = f.map(p => p.y);
-        return (Math.max(...X) - Math.min(...X)) * (Math.max(...Y) - Math.min(...Y));
-      },
-      faces = (this.seen.detect(new ImageData(all, w, h)).faceLandmarks ?? []).filter(f => f.length).sort((a, b) => size(b) - size(a)),
-      face = faces[0];
-    this.others ??= faces.length > 1 && size(faces[1]) > 0.3 * size(faces[0]);
-    return face?.length ? new Float32Array(face.flatMap(p => [p.x, p.y, p.z])) : null;
   }
 
   /** Where the person is in a picture (RGB), by Google's small selfie model; none if that does not work here. */
@@ -284,9 +212,10 @@ export class PhotoAvatar {
   async photo(from: Blob, own?: Own, open?: Blob, light = true, made?: Made) {
     this.quick = false;
     this.one = undefined;
-    const t = performance.now();
+    const t = performance.now(),
+      think = (what: string, ...args: unknown[]) => this.think.call(what, args);
     this.tell('face', 0);
-    const pixels = async (b: Blob, look = false) => {
+    const pixels = async (b: Blob, look = false): Promise<Grid> => {
       const shot = await createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none', imageOrientation: 'from-image' }),
         c = new OffscreenCanvas(shot.width, shot.height),
         g = c.getContext('2d')!;
@@ -302,19 +231,17 @@ export class PhotoAvatar {
         const who = await this.person(rgb, c.width, c.height);
         this.blurred = who && halo(rgb, c.width, c.height, who.of, who.w);
       }
-      return this.py.array(rgb, 'uint8', [c.height, c.width, 3]);
+      return { grid: rgb, of: 'uint8', shape: [c.height, c.width, 3] };
     };
-    this.avatar?.destroy();
     const room = !this.clear; // whether the room around them stays
     const first = await pixels(from, room && (light || !!made) && !own && !open);
-    this.others = undefined;
-    try {
-      this.avatar = this.py.WebAvatar(first, this.kw);
-    } catch (e) {
-      this.avatar = undefined;
-      throw /face/.test(String(e)) ? new Error('face') : e;
-    }
-    if (this.clear && !own && !made && this.others) throw new Error('two');
+    const two = await this.watch(
+      'the face',
+      this.think.meet(first).catch(e => {
+        throw /face/.test(String(e)) ? new Error('face') : e;
+      }),
+    );
+    if (this.clear && !own && !made && two) throw new Error('two');
     // Starting the outline tool takes about 600 MB for a moment (measured in Safari's engine); a phone gets it back before the networks come.
     if (navigator.maxTouchPoints > 1 && !own && !made) await this.watch('room', new Promise(ok => setTimeout(ok, 1500)));
     this.from = this.known = undefined;
@@ -345,8 +272,8 @@ export class PhotoAvatar {
       };
       const all = await file(`${own}_`, () => {}),
         bytes = (o: number, n: number) => all.slice(o, o + n);
-      this.avatar.know(back(a));
-      this.avatar.teeth(); // how firmly the lips press, as when this person was read
+      await think('know', back(a));
+      await think('teeth'); // how firmly the lips press, as when this person was read
       this.from = undefined;
       this.norms = undefined;
       this.look = undefined;
@@ -371,43 +298,43 @@ export class PhotoAvatar {
         photos: [await picture(photos[0]), await picture(photos[1])],
       };
       this.quick = true;
-      this.avatar.wide = WIDE;
+      await this.think.set('wide', WIDE);
     } else if (made) {
       // Somebody who was made here before: the same steps, and what the networks said then is known.
       await fetched(['one', 'one_']);
       this.known = { a: made.a };
-      this.avatar.know(made.a);
-      if (!this.avatar.relax()) this.avatar.teeth();
+      await think('know', made.a);
+      if (!(await think('relax'))) await think('teeth');
       this.norms = undefined;
       this.look = undefined;
       this.one = made.told;
       this.quick = true;
-      this.avatar.wide = WIDE;
+      await this.think.set('wide', WIDE);
     } else if (light) {
       // Every other picture: drawn with eight expressions once, and from then on by the light painter.
       await fetched(FOR_ONE);
       this.tell('face', 0);
-      const see = this.avatar.face() as Feeds;
+      const see = (await think('face')) as Feeds;
       const a = await this.ask('motion', see);
       this.known = { a };
-      this.avatar.know(a);
+      await think('know', a);
       const look = await this.work({ look: see.img256.data }),
         net = JSON.parse(new TextDecoder().decode(await file('one', () => {}))) as Pack;
       net.bin = (await file('one_', () => {})).buffer as ArrayBuffer;
-      const smile = open ? undefined : (this.avatar.relax() as Float32Array | undefined),
-        t = smile ? undefined : (this.avatar.teeth() as { kp_t: Float32Array } | undefined);
+      const smile = open ? undefined : ((await think('relax')) as Float32Array | undefined),
+        t = smile ? undefined : ((await think('teeth')) as { kp_t: Float32Array } | undefined);
       let second: { look: ArrayBufferView; kp_s: Float32Array } | undefined;
       if (open) {
-        const see2 = this.avatar.opened(await pixels(open)) as Feeds;
+        const see2 = (await think('opened', await pixels(open))) as Feeds;
         second = {
-          kp_s: this.avatar.opened_points(await this.ask('motion', see2), true) as Float32Array,
+          kp_s: (await think('opened_points', await this.ask('motion', see2), true)) as Float32Array,
           look: await this.work({ look: see2.img256.data }),
         };
       }
       this.from = undefined;
       this.norms = undefined;
       this.look = undefined;
-      const views = this.avatar.looks(looks(net)) as { big: Uint8Array },
+      const views = (await think('looks', looks(net))) as { big: Uint8Array },
         seen = room ? await this.person(views.big) : undefined,
         who = seen && this.blurred?.done ? sharper(views.big, seen) : seen;
       if (navigator.maxTouchPoints > 1) this.home(); // the first two networks go before the big one comes
@@ -415,28 +342,28 @@ export class PhotoAvatar {
         read: { look, ...views, who, kp_t: t?.kp_t, smile, open: second, lean: navigator.maxTouchPoints > 1 },
       })) as Told;
       this.quick = true;
-      this.avatar.wide = WIDE;
+      await this.think.set('wide', WIDE);
       this.home();
     } else {
       await fetched(FOR_PHOTOS);
       this.tell('face', 0);
-      const see = this.avatar.face() as Feeds,
+      const see = (await think('face')) as Feeds,
         a = await this.ask('motion', see);
-      this.avatar.know(a);
+      await think('know', a);
       this.look = await this.work({ look: see.img256.data });
       if (open) {
         // A ready-made person has a second picture with the mouth open: real teeth, and nothing has to be invented first.
-        const see2 = this.avatar.opened(await pixels(open)) as Feeds;
+        const see2 = (await think('opened', await pixels(open))) as Feeds;
         const b = await this.ask('motion', see2);
         this.known = { a, b };
-        this.from = this.avatar.opened_points(b) as Float32Array;
+        this.from = (await think('opened_points', b)) as Float32Array;
         this.look = await this.work({ look: see2.img256.data });
       }
-      const t2 = open ? undefined : (this.avatar.teeth() as { kp_s: Float32Array; kp_t: Float32Array } | undefined);
+      const t2 = open ? undefined : ((await think('teeth')) as { kp_s: Float32Array; kp_t: Float32Array } | undefined);
       this.norms = undefined;
       if (!open)
         try {
-          const poses = this.avatar.poses() as { kp_s: Float32Array; kp: Float32Array };
+          const poses = (await think('poses')) as { kp_s: Float32Array; kp: Float32Array };
           ({ look: this.look, norms: this.norms } = await this.work({
             teeth: { look: this.look, ...t2, poses, lean: navigator.maxTouchPoints > 1 },
           }));
@@ -449,9 +376,9 @@ export class PhotoAvatar {
     }
     this.cut?.close();
     this.cut = undefined;
-    const [bytes, w, h] = this.avatar.image().toJs();
+    const [bytes, w, h] = (await think('image')) as [Uint8Array, number, number];
     this.pic = { rgb: bytes, w, h };
-    this.maps = this.avatar.putback_maps();
+    this.maps = await think('putback_maps');
     if (this.clear && this.one) await this.lone(!!open);
     this.times.face = performance.now() - t;
   }
@@ -631,7 +558,7 @@ export class PhotoAvatar {
         return (await off.startRendering()).getChannelData(0).slice();
       };
       const mono = await at(HZ),
-        a = this.avatar,
+        a = (what: string, ...args: unknown[]) => this.think.call(what, args),
         mouth = new Mouth(),
         n = Math.ceil((mono.length / HZ) * 25);
       stop?.addEventListener('abort', () => mouth.stop());
@@ -639,19 +566,20 @@ export class PhotoAvatar {
       if (this.quick) plan = await this.plot(mono, mouth).finally(() => mouth.stop());
       else {
         const lips = mouth.say(mono, 0, n).finally(() => mouth.stop());
-        const heard = await this.ask('hear', a.hear(this.py.array(mono, 'float32', [mono.length])));
-        let want = a.begin.callKwargs(await this.ask('hear2', a.hear2(heard)), { seed, emotion: this.mood });
+        const heard = await this.ask('hear', await a('hear', { grid: mono, of: 'float32', shape: [mono.length] } satisfies Grid));
+        await this.think.call('begin', [await this.ask('hear2', await a('hear2', heard))], { seed, emotion: this.mood });
+        let want;
         for (
-          want = a.move();
+          want = await a('move');
           want;
-          want = a.move({
+          want = await a('move', {
             motion: {
               data: await this.work({ act: { kp_cond: want.kp_cond.data, aud_cond: want.aud_cond.data, seed } }),
               shape: [1, 80, 265],
             },
           })
         );
-        plan = a.plan.callKwargs({ said: await lips, firm: this.firm ?? (this.soft ? FIRM : 0) }) as typeof plan;
+        plan = (await this.think.call('plan', [], { said: await lips, firm: this.firm ?? (this.soft ? FIRM : 0) })) as typeof plan;
       }
       plan.kp_d = await this.work({ stitch: { n: plan.n, kp_s: plan.kp_s, kp_d: plan.kp_d } });
       this.source(plan.kp_s);
@@ -693,18 +621,18 @@ export class PhotoAvatar {
       mono = new Float32Array(quiet * 640 + voice.length); // all movement is measured from the first picture, so it has to be a quiet one, as in a conversation
     mono.set(voice, quiet * 640);
     const n = quiet + Math.ceil(voice.length / 640),
-      live = this.py.Live(this.avatar),
+      live = this.think.live(),
       all = { n, kp_s: new Float32Array(n * 63), kp_d: new Float32Array(n * 63) },
       said = mono.slice();
     for (let s = 0; s < n; s += 70) {
       const e = Math.min(n, s + 80),
         sound = new Float32Array(110 * 640 + 400),
         from = (s - 25) * 640,
-        want = live.begin(undefined, s, said, 0);
+        want = await live.begin(undefined, s, said, 0);
       sound.set(mono.subarray(Math.max(0, from), from + sound.length), Math.max(0, -from));
       const got = await mouth.ask(sound, 25, e - s, { cond: want.aud_cond.data, kp: want.kp_cond.data });
       if (!got?.motion) throw new Error('movement');
-      const part = live.accept(
+      const part = await live.accept(
         got.motion,
         e,
         Float32Array.from(
@@ -717,7 +645,7 @@ export class PhotoAvatar {
       all.kp_s.set(part.kp_s, s * 63);
       all.kp_d.set(part.kp_d, s * 63);
     }
-    live.destroy();
+    live.end();
     return { n: n - quiet, kp_s: all.kp_s.slice(quiet * 63), kp_d: all.kp_d.slice(quiet * 63) };
   }
   private quick = false;
@@ -742,7 +670,7 @@ export class PhotoAvatar {
           : [];
     if (give.length) this.one = undefined;
     return {
-      plan: this.py.Live(this.avatar),
+      plan: this.think.live(),
       give,
       stage: { canvas, look: this.look, pic: this.pic, maps: this.maps, light, lean, one, norms: this.norms, clear: this.clear },
     };

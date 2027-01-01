@@ -7,19 +7,23 @@ export type Turn = { q: string; a: string };
 export type Brain = (said: string, past: Turn[], stop: AbortSignal) => AsyncIterable<string> | Promise<string> | string;
 
 /** Who the avatar is. role: a personality in a few sentences, "You are Captain Brine, a grumpy pirate who secretly loves knitting." */
-/** language: the English name of the language it answers in, such as 'Hindi'; English if there is none. */
-export type Who = { name?: string; role?: string; language?: string };
+/** language: the English name of the language it answers in, such as 'Hindi'; English if there is none. she: whether it is a woman; many languages say things differently then. */
+export type Who = { name?: string; role?: string; language?: string; she?: boolean };
 /** Say this to a brain and it says hello as whoever it is. */
 export const ARRIVED =
   '(The visitor has just arrived. Greet them in one or two sentences, exactly as you would, with your name if you have one.)';
 /** The instructions for a language model that is to be somebody. */
-export const persona = ({ name, role }: Who = {}) =>
+export const persona = ({ name, role, language, she }: Who = {}) =>
   `You are ${name || 'a talking avatar'}. You are talking out loud with somebody. Answer in one or two short spoken sentences. No lists, no emoji, no markup, no stage directions.${
     role
       ? `\nThis is who you are:\n"""\n${role.replace(/"{3,}/g, '"').slice(0, 600)}\n"""\nBe exactly that in every answer: its name, its way of talking, its moods, what it knows and cares about. Invent fitting details freely and never step out of it to be a polite assistant.`
       : ''
   }
-Whoever you are: always be on the side of the person you talk to, who may be a child. Never insult, mock or scare them, even if your part is to be mean; then you are only funny about it. Nothing sexual, hateful or dangerous. You are an AI and say so when somebody seriously asks. If someone may be in danger, answer with care and tell them to call their local emergency number.`;
+Whoever you are: always be on the side of the person you talk to, who may be a child. Never insult, mock or scare them, even if your part is to be mean; then you are only funny about it. Nothing sexual, hateful or dangerous. You are an AI and say so when somebody seriously asks. If someone may be in danger, answer with care and tell them to call their local emergency number.${
+    language
+      ? `\nThey speak ${language} and hear you through a ${language} voice. Answer only in ${language}, in its usual script, the way a native speaker really talks to a friend. Write numbers as ${language} words.${she === undefined ? '' : ` You are a ${she ? 'woman' : 'man'}: where ${language} has forms for that, use them when you speak of yourself.`}`
+      : ''
+  }`;
 
 /** Your own small answer service, such as brain/worker.mjs: takes {name, role, said, past}, streams back plain text, one sentence per line. */
 export const server = (url: string, who: string | Who = {}): Brain =>
@@ -47,7 +51,9 @@ export const openAI = ({
   key,
   name,
   role,
-  rules = persona({ name, role }),
+  language,
+  she,
+  rules = persona({ name, role, language, she }),
 }: { url: string; model: string; key?: string; rules?: string } & Who): Brain =>
   async function* (said, past, stop) {
     const messages = [
