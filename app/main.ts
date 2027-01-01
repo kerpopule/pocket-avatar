@@ -1191,7 +1191,7 @@ async function main() {
       newSay.textContent =
         what === 'load' && share < 0.995
           ? `Tap one to hear it. Loading the face engine meanwhile, only this once… ${Math.round(share * 100)}%`
-          : 'Tap one to hear it. Your photo comes to life meanwhile.';
+          : `Tap one to hear it. Your photo comes to life meanwhile${what === 'learn' ? `… ${Math.round(share * 100)}%` : '.'}`;
     if (cutting) {
       load.hidden = false;
       if (what === 'load' && slowFace(share)) {
@@ -1199,6 +1199,10 @@ async function main() {
         return tell(`Loading what cuts out the background, only this once… ${Math.round(share * 100)}%`);
       }
       load.removeAttribute('value');
+      if (what === 'learn') {
+        load.value = share;
+        return tell(`Learning your photo, only this once… ${Math.round(share * 100)}%`);
+      }
       return tell(CUT());
     }
     if (!filming || (filming === 'wake' && (what !== 'load' || !slowFace(share)))) return; // to speak, only a real download is worth a word
@@ -1211,6 +1215,9 @@ async function main() {
     } else if (what === 'load') {
       load.value = share;
       tell(share < 0.995 ? `Loading the face engine, only this once… ${Math.round(share * 100)}%` : 'Starting the face engine…');
+    } else if (what === 'learn') {
+      load.value = share;
+      tell(`Learning your photo, only this once… ${Math.round(share * 100)}%`);
     } else {
       load.removeAttribute('value');
       tell(what === 'face' ? (isMe(who_) ? 'Looking at your photo…' : 'One moment…') : 'Listening to the voice…');
@@ -1229,6 +1236,7 @@ async function main() {
     whose = key;
     engine ??= import('../src/photo/photo').then(async m => {
       const e = new m.PhotoAvatar(making);
+      e.cpu = cpu;
       Object.assign((window as any).avatar, { photo: e });
       await e.load();
       return e;
@@ -1401,6 +1409,8 @@ async function main() {
   // The ready-made people are drawn by the same networks as one's own photo. Where that cannot run, they have a simpler mouth over a video.
   let good = false,
     asked_ = false,
+    gaveUp = false,
+    cpu = false, // there is no graphics chip for the full face, or it gave up: the processor draws it (photo/pens.ts)
     instead = ''; // who speaks with the simple mouth until the full face is there
   const PLAIN = {
     graphics: 'This browser cannot draw the full face, so the mouth is a simple one. The newest Safari or Chrome can.',
@@ -1415,7 +1425,7 @@ async function main() {
   /** Says on the page which face is speaking, so that nobody takes the simple mouth for the good one. It stays the same while they speak. */
   const how = (why?: keyof typeof PLAIN) => {
     why_ = why;
-    const said = `${why ? PLAIN[why] : instead ? 'A simple mouth for now, the full face is still waking up.' : 'Full face.'} `;
+    const said = `${why ? PLAIN[why] : instead ? 'A simple mouth for now, the full face is still waking up.' : cpu ? 'Full face, drawn without a graphics chip.' : 'Full face.'} `;
     for (const e of document.querySelectorAll<HTMLElement>('.how')) {
       if (e.dataset.said === said) continue;
       e.dataset.said = said;
@@ -1447,7 +1457,7 @@ async function main() {
       `Pocket Avatar ${__BUILD__}, ${why_ ?? (instead ? 'waking' : 'full')}${slow_ ? ', device voice' : ''}`,
       navigator.userAgent.replace(/^Mozilla\/5.0 /, ''),
       `${navigator.hardwareConcurrency} cores${globalThis.crossOriginIsolated ? ' (several used)' : ''}, ${(navigator as any).deviceMemory ?? '?'} GB, speed ${n(tempo.steps(), 2)}`,
-      `chip ${g ? `${g.info?.vendor} ${g.info?.architecture}` : 'none'}, ${n(alive?.seen.fps ?? NaN, 0)} pictures a second, ${n(alive?.seen.each ?? NaN, 0)} ms each`,
+      `chip ${g ? `${g.info?.vendor} ${g.info?.architecture}` : 'none'}${cpu ? `, drawn by the ${alive?.seen.chip || 'processor'}` : ''}, ${n(alive?.seen.fps ?? NaN, 0)} pictures a second, ${n(alive?.seen.each ?? NaN, 0)} ms each`,
       `voice ${voice} ${n(stats.rate || NaN)}x, first sound ${n(stats.first / 1000)} s, waits ${stats.gaps}`,
       `page stuck ${n(tempo.stuck.most / 1000)} s at most, ${n(tempo.stuck.all / 1000)} s together`,
     ].join('\n');
@@ -1455,6 +1465,7 @@ async function main() {
   /** The visitor wants the full face although this device is slow. */
   async function full_() {
     tempo.note('face', false);
+    tempo.note('chip', false);
     tempo.note('full');
     tempo.note('voice', false); // our voices get another chance too
     slow_ = tempo.held();
@@ -1478,7 +1489,11 @@ async function main() {
   const mate = () => (slow_ && !dumb && !phone && !isMe(who_) ? device.find(tongue, woman(isOwn(voice) ? 'af_heart' : voice)) : undefined),
     has = (id: string) => learnt.has(id) || !!mate();
   const asked = import('../src/photo/able')
-    .then(m => m.missing(false))
+    .then(async m => {
+      const no = await m.missing(false);
+      cpu = !no && (tempo.was('chip', 3) || (await m.chipless()));
+      return no;
+    })
     .then(async no => {
       const why = no
         ? no === 'strict'
@@ -1504,6 +1519,17 @@ async function main() {
       console.warn(e);
       how('broken');
     });
+  /** The graphics chip did not do it: the processor may, if it is not that which failed. */
+  async function patient(why?: unknown) {
+    if (cpu || phone || (why as Error)?.name === 'AbortError' || !(await import('../src/photo/pen')).possible()) return false;
+    console.warn('without the graphics chip from now on', why);
+    cpu = gaveUp = true;
+    fell = 0;
+    const e = await engine?.catch(() => undefined);
+    if (e) e.cpu = true;
+    how(why_);
+    return true;
+  }
   /** Wakes the ready-made person for speaking; without it they speak with the simpler mouth. */
   async function rouse() {
     await asked;
@@ -1519,11 +1545,12 @@ async function main() {
         tell(`The body of ${name} is not on this device yet. That needs the internet once, so here is the headshot.`);
         return rouse();
       }
+      rest();
+      if (await patient(e)) return rouse();
       good = false;
       tempo.note('full', false);
       tempo.note('face');
-      how('broken');
-      rest();
+      how((e as Error).message === 'slow' ? 'slow' : 'broken');
       tell();
       await simple(who_).catch(console.warn);
     }
@@ -1638,6 +1665,7 @@ async function main() {
       void staged(id).then(put => who_ === id && put());
     }
     waking = 2;
+    if (gaveUp) tempo.note('chip'); // the processor did it: no second try with the chip for a few days
     lay();
     c.style.opacity = '1';
     if (as)
@@ -1661,8 +1689,9 @@ async function main() {
     }
     rest(); // its thread ended by itself: once more, and in a talk nobody listens until it is back
     fell++;
-    if (fell > 1 && !isMe(who_)) {
-      // the graphics chip gave up twice: not again and again
+    if (fell > 1 && !cpu) void patient(new Error('it gave up twice'));
+    else if (fell > 1 && !isMe(who_)) {
+      // neither the graphics chip nor the processor: not again and again
       good = false;
       tempo.note('full', false);
       tempo.note('face');

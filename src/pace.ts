@@ -34,7 +34,7 @@ export const weary = () => {
 
 const KEY = 'avatar-slow',
   DAYS = 14;
-type Slow = { voice?: number; face?: number; full?: number };
+type Slow = { voice?: number; face?: number; full?: number; chip?: number };
 const read = (): Slow => {
   try {
     return JSON.parse(localStorage.getItem(KEY) ?? '{}');
@@ -43,7 +43,7 @@ const read = (): Slow => {
   }
 };
 /** What turned out too much for this device stays so for two weeks, or until the visitor asks for it. */
-export const was = (what: keyof Slow) => Date.now() - (read()[what] ?? 0) < DAYS * 864e5;
+export const was = (what: keyof Slow, days = DAYS) => Date.now() - (read()[what] ?? 0) < days * 864e5;
 export function note(what: keyof Slow, on = true) {
   try {
     localStorage.setItem(KEY, JSON.stringify({ ...read(), [what]: on ? Date.now() : undefined }));

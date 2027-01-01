@@ -135,6 +135,7 @@ export class PhotoAvatar {
         j?.ok(data.out);
       };
       this.crew.onerror = e => this.home(new Error(e.message || 'worker'));
+      if (this.cpu) this.crew.postMessage({ chipless: true, id: 0 } satisfies Do);
     }
     return this.watch(
       'worker ' + ('net' in what ? what.net : Object.keys(what)[0]),
@@ -337,6 +338,7 @@ export class PhotoAvatar {
       const views = (await think('looks', looks(net))) as { big: Uint8Array },
         seen = room ? await this.person(views.big) : undefined,
         who = seen && this.blurred?.done ? sharper(views.big, seen) : seen;
+      this.drawing = share => this.tell('learn', share);
       if (navigator.maxTouchPoints > 1) this.home(); // the first two networks go before the big one comes
       this.one = (await this.work({
         read: { look, ...views, who, kp_t: t?.kp_t, smile, open: second, lean: navigator.maxTouchPoints > 1 },
@@ -652,6 +654,16 @@ export class PhotoAvatar {
   /** What a conversation needs of it. */
   private one?: Told;
   private norms?: Float32Array[];
+  /** There is no graphics chip for it: the processor draws. */
+  get cpu() {
+    return this.chipless;
+  }
+  set cpu(yes: boolean) {
+    if (yes === this.chipless) return;
+    this.chipless = yes;
+    this.crew?.postMessage({ chipless: yes, id: 0 } satisfies Do);
+  }
+  private chipless = false;
   /** Without a background, see `Options.clear`. */
   clear?: Show;
   /** Where somebody ready-made was already cut out, if that is known. */
@@ -672,7 +684,7 @@ export class PhotoAvatar {
     return {
       plan: this.think.live(),
       give,
-      stage: { canvas, look: this.look, pic: this.pic, maps: this.maps, light, lean, one, norms: this.norms, clear: this.clear },
+      stage: { canvas, look: this.look, pic: this.pic, maps: this.maps, light, lean, one, norms: this.norms, clear: this.clear, cpu: this.cpu },
     };
   }
   plan?: { n: number; kp_s: Float32Array; kp_d: Float32Array };

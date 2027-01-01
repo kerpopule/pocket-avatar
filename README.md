@@ -213,9 +213,15 @@ In a conversation the *words* go, as text, to the language model you chose. If t
 
 ## What it needs
 
-A browser with WebGPU and 16 bit numbers: Chrome and Edge 121 or newer, Safari 26 or newer, on a fairly recent computer or phone. The page says so when something is missing.
+A fairly recent browser. No graphics card is needed: where there is a graphics chip with WebGPU and 16 bit numbers (Chrome and Edge 121 or newer, Safari 26 or newer) it does the drawing, everywhere else the processor does, with the same pictures. The page says so when something is missing.
 
 What it cannot do well yet: a few very fine hairs get lost when the background is taken away, hands do not gesture, very wide laughs do not close the lips all the way, long beards are a little soft, and it does not turn the head far. A copied voice speaks English only, and without a graphics chip the other languages need a few seconds before they begin.
+
+### Without a graphics card
+
+Nothing to switch on: where the browser has no usable graphics chip, or the chip gives up, the processor draws the same full face. The painter is small enough for that. It is written in C ([`pen.c`](src/photo/pen/pen.c)) and runs as WebAssembly in up to four workers, each drawing a picture for a moment a little ahead, so it needs no special headers. On a desktop PC with an Intel Core i3-12100F it draws about 20 pictures a second, on an Apple M-series Mac about 25, which is all that is planned. A computer that is too slow for it gets the simple mouth instead.
+
+Learning a new photo needs the big network once for eight or nine pictures. On the processor ([`big.c`](src/photo/pen/big.c)) that took 20 to 45 seconds on the Mac and about a minute on that PC, instead of a few seconds, and up to 1.7 GB of memory while it lasts. After that the photo talks like everybody else. Films are saved without a graphics chip too.
 
 ### Slow computers
 

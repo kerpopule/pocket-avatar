@@ -5,6 +5,9 @@ import { maps as measure, smooth as even } from './maps';
 import type * as Ort from 'onnxruntime-web/webgpu';
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import { Drawer } from './draw';
+import { Bigs } from './bigs';
+import type { Piece } from './pen';
+import { Crew, pens } from './pens';
 import { Quick, type Meta } from './quick';
 import { LIDS, STEADY, Light, twice, type Pack, type Show, type Told } from './light';
 import { about, file, FILES, FPS, type Feeds, type Maps, type Name, type Own } from './files';
@@ -38,6 +41,7 @@ export type Stage = {
   own?: Own;
   one?: Told;
   norms?: Float32Array[];
+  cpu?: boolean; // drawn by the processor
   clear?: Show; // without a background, and only there when asked for: how much of them
 };
 export type Pictures = { from: number; n: number; kp_s: Float32Array; kp_d: Float32Array };
@@ -60,6 +64,7 @@ export type Do =
   | { feel: Float32Array; id: number }
   | { pictures: Pictures; id: number }
   | { zero: number; id: number }
+  | { chipless: boolean; id: number }
   | { there: boolean; ms: number; id: number }
   | { act: { kp_cond: Float32Array; aud_cond: Float32Array; seed: number }; id: number }
   | { net: Name; feeds: Feeds; id: number }
@@ -93,6 +98,8 @@ const tell = (t: Done, give: Transferable[] = []) => (postMessage as any)(t, giv
   times: Record<string, number> = {};
 
 let most = 16384; // the memory it may take, set aside at once, in pieces of 64 KB: one's own light face takes 16 MB while it talks
+/** There is no graphics chip for the networks either. */
+let chipless = false;
 async function net(name: Name) {
   let s = on.get(name);
   if (s) return s;
@@ -104,7 +111,15 @@ async function net(name: Name) {
   // when all the work is done, so there the pieces are used again instead (4 GB at the most on an M5, where giving back came to 8).
   const given = await file(name, () => {});
   s = await ort.InferenceSession.create(given, {
-    executionProviders: [way === 'cpu' ? 'wasm' : { name: 'webgpu', preferredLayout: way, ...(most === 16384 && { storageBufferCacheMode: SAFARI ? ('bucket' as const) : ('lazyRelease' as const) }) }],
+    executionProviders: [
+      way === 'cpu' || chipless
+        ? 'wasm'
+        : {
+            name: 'webgpu',
+            preferredLayout: way,
+            ...(most === 16384 && { storageBufferCacheMode: SAFARI ? ('bucket' as const) : ('lazyRelease' as const) }),
+          },
+    ],
     ...(big && { externalData: [{ path: about(big)[0].split('/').at(-1)!.replace('.data', '.bin'), data: await file(big, () => {}) }] }),
   });
   on.set(name, s!);
@@ -249,6 +264,7 @@ const point3 = (x: Float32Array, i: number) => new ort.Tensor('float32', x.slice
 
 onmessage = async ({ data: d }: MessageEvent<Do>) => {
   try {
+    if ('chipless' in d) return void (chipless = d.chipless);
     if ('zero' in d) zero = d.zero;
     else if ('there' in d) {
       there = { from: share(), to: d.there ? 1 : 0, at: performance.now(), ms: d.ms };
@@ -434,21 +450,28 @@ async function read({ look, kp_s, kp_t, smile, keys, big, who, open, lean }: Ext
   const s = await net('stitch');
   for (let i = 1; i < 8; i++)
     keys.set((await s.run({ kp_s: point3(kp_s, 0), kp_d: point3(keys, i) })).kp_d_new.data as Float32Array, i * 63);
-  const p = await Drawer.make(await text('face'), (await file('face_', () => {})).buffer, lean),
+  const p = chipless
+      ? new Bigs(8 + +!!kp_t + +!!smile, part => tell({ share: part }))
+      : await Drawer.make(await text('face'), (await file('face_', () => {})).buffer, lean),
     N = 512 * 512,
     K = new Float32Array(8 * 3 * N);
   if (!p) throw new Error('graphics');
+  const put = (img: Uint8Array, k: number) => {
+    for (let i = 0, o = k * 3 * N; i < N; i++, o++) {
+      K[o] = img[4 * i] / 255;
+      K[o + N] = img[4 * i + 1] / 255;
+      K[o + 2 * N] = img[4 * i + 2] / 255;
+    }
+  };
+  /** The chip draws one after the other, the processor several at the same time. */
+  const all = async (from: Float32Array, to: (k: number) => Float32Array, which: number[]) => {
+    if (chipless) await Promise.all(which.map(async k => put(await p.shoot(from, to(k)), k)));
+    else for (const k of which) put(await p.shoot(from, to(k)), k);
+  };
   step('read big');
   try {
     let from = look,
       at = smile ?? kp_s;
-    const put = (img: Uint8Array, k: number) => {
-      for (let i = 0, o = k * 3 * N; i < N; i++, o++) {
-        K[o] = img[4 * i] / 255;
-        K[o + N] = img[4 * i + 1] / 255;
-        K[o + 2 * N] = img[4 * i + 2] / 255;
-      }
-    };
     p.photo(new Float32Array(from as any));
     if (kp_t) {
       // no teeth in the photo: they are invented once, and that picture is where all others come from
@@ -467,18 +490,22 @@ async function read({ look, kp_s, kp_t, smile, keys, big, who, open, lean }: Ext
     }
     const lips = (k: number) => keys[k * 63 + 58] - keys[k * 63 + 61],
       wide = (k: number) => !!open && (k === 7 || lips(k) - lips(0) > 0.015); // a drawn character has a second picture with mouth open and eyes shut: the open mouths come from there, and the shut eyes
-    for (let k = 0; k < 8; k++) if (!wide(k)) put(await p.shoot(at, keys.subarray(k * 63, k * 63 + 63)), k);
+    const each = [0, 1, 2, 3, 4, 5, 6, 7];
+    await all(at, k => keys.subarray(k * 63, k * 63 + 63), each.filter(k => !wide(k)));
     if (open) {
       p.photo(new Float32Array(open.look as any));
-      for (let k = 0; k < 8; k++)
-        if (wide(k)) {
+      await all(
+        open.kp_s,
+        k => {
           const to = keys.slice(k * 63, k * 63 + 63);
           for (let a = 0; a < 3; a++) {
             const d = STEADY.reduce((v, i) => v + to[i * 3 + a] - open.kp_s[i * 3 + a], 0) / STEADY.length;
             for (const i of LIDS) to[i * 3 + a] = open.kp_s[i * 3 + a] + d;
           } // nothing more to close
-          put(await p.shoot(open.kp_s, to), k);
-        }
+          return to;
+        },
+        each.filter(wide),
+      );
     }
     if (smile) big = calm(big, await p.shoot(smile, smile), K);
   } finally {
@@ -668,8 +695,26 @@ async function smooth(stage: Stage, meta?: Meta, bin?: ArrayBuffer) {
   requestAnimationFrame(tick);
   return { sharp: true, way: 'quick', each, size: p.size, chip: p.chip };
 }
+/** No graphics chip that can do it: the processor draws (pens.ts). */
+async function patient({ canvas, pic, maps, clear, one: who }: Stage) {
+  const p = await pens({
+    canvas,
+    net: await one(),
+    who: who!,
+    pic,
+    maps,
+    clear,
+    at: (ms, kp) => !!zero && between((performance.timeOrigin + ms - zero) / 40, kp),
+    share,
+    pace: (fps, each, off) => tell({ pace: { fps, each, at: 0, off } }),
+    lost: why => tell({ lost: why }),
+  });
+  await net('stitch');
+  return { sharp: true, way: 'quick', each: p.each, size: p.size, chip: `processor, ${p.cores} at a time` };
+}
 async function begin(stage: Stage) {
   const { canvas, look, pic, maps, light, lean, own, norms } = stage;
+  if (stage.one && stage.cpu) return patient(stage);
   if (stage.one) return smooth(stage);
   if (stage.clear) throw new Error('nobody to draw');
   if (own) {
@@ -778,7 +823,76 @@ async function begin(stage: Stage) {
   return { sharp: ways[at] !== 'soft', way: ways[at], each, size: p.size };
 }
 
+/** The same film, head or whole person, without a graphics chip: several pictures are drawn at the same time and put together in order. */
+async function patiently({ n, kp_s, kp_d, pic, maps, sound, one: who, bare, twice: more, scene }: Film) {
+  const [W, H] = scene ? scene.size : [pic.w, pic.h],
+    crew = new Crew({ net: await one(), who: who!, pic, maps, clear: scene?.show, most: Math.max(W, H) });
+  await crew.hire();
+  await Promise.all(Array.from({ length: crew.most }, () => crew.hire())); // nobody has to be spoken to meanwhile: one more than live
+  const canvas = new OffscreenCanvas(...crew.size),
+    c = canvas.getContext('2d', { willReadFrequently: true })!,
+    paper = scene && new OffscreenCanvas(W, H),
+    g = paper?.getContext('2d', { willReadFrequently: true }),
+    every = more && !scene ? (typeof more === 'number' ? FPS / more : 0.5) : (crew.each * n) / crew.length > 90000 ? 2 : 1,
+    sign = bare ? (p: Uint8Array) => p : mark(W, H),
+    chunks = await tape(W, H),
+    coming: Promise<Piece>[] = [],
+    t = performance.now();
+  if (crew.first) c.putImageData(crew.first, 0, 0);
+  if (g) g.imageSmoothingQuality = 'high';
+  times.first = crew.each;
+  planned.clear();
+  for (let i = 0; i < n; i++) planned.set(i, [kp_s.subarray(i * 63, i * 63 + 63), kp_d.subarray(i * 63, i * 63 + 63)]);
+  let asked = 0;
+  const ask = () => {
+    while (crew.free && asked * every < n && coming.length < 2 * crew.length) {
+      const kp = new Float32Array(63),
+        i = asked++ * every;
+      between(i, kp);
+      const p = crew.draw(kp, 1 + i / FPS);
+      p.then(ask, () => {});
+      coming.push(p);
+    }
+  };
+  ask();
+  try {
+    for (let k = 0, i = 0; i < n; i = ++k * every) {
+      while (!coming.length) await new Promise(r => setTimeout(r, 1));
+      const p = await coming[0];
+      coming.shift();
+      ask();
+      c.putImageData(new ImageData(p.rgba, p.w, p.h), p.x, p.y);
+      if (g) {
+        if (scene!.ground) g.drawImage(scene!.ground, 0, 0, W, H);
+        else g.fillRect(0, 0, W, H);
+        const [x, y, w, h] = scene!.at ?? [0, 0, W, H];
+        g.drawImage(canvas, x, y, w, h);
+      }
+      const f = new VideoFrame(sign(yuv((g ?? c).getImageData(0, 0, W, H).data, W, H)), {
+        format: 'I420',
+        colorSpace: { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false },
+        codedWidth: W,
+        codedHeight: H,
+        timestamp: Math.round((i * 1e6) / FPS),
+        duration: Math.round((every * 1e6) / FPS),
+      });
+      chunks.video.encode(f, { keyFrame: k % Math.round((2 * FPS) / every) === 0 });
+      f.close();
+      while (chunks.video.encodeQueueSize > 8) await new Promise(r => setTimeout(r, 1));
+      chunks.check();
+      tell({ share: Math.min(1, (i + every) / n) });
+    }
+    times.each = (performance.now() - t) / Math.ceil(n / every);
+    times.every = every;
+    return await chunks.end(sound);
+  } finally {
+    chunks.close();
+    crew.end();
+    scene?.ground?.close();
+  }
+}
 async function film({ n, kp_s, kp_d, look, pic, maps, sound, soft, own, one: who, bare, twice: more, scene }: Film) {
+  if (chipless && who) return patiently({ n, kp_s, kp_d, pic, maps, sound, one: who, bare, twice: more, scene: who.body && scene } as Film);
   if (scene && who?.body) return stood({ n, kp_s, kp_d, pic, maps, sound, one: who, bare, scene } as Film);
   const { rgb, w: W, h: H } = pic,
     frame = new Uint8ClampedArray(W * H * 4);

@@ -1,6 +1,8 @@
 // One light painter for every picture (training/anynet.py). What is special about a person was read once from the picture and comes
 // as maps; the painter turns 63 control numbers and those maps into the picture, about 4.7 billion multiplications a frame.
 import type { Maps } from './files';
+import { EYES, lies, middle, MOUTH, Neck, read, Steer, up4 } from './steer';
+export { LIDS, STEADY } from './steer';
 
 type T = { shape: number[]; at: number; scale?: number };
 export type Pack = {
@@ -60,13 +62,6 @@ export function twice(x: Float32Array) {
   }
   return out;
 }
-const up4 = (n: number) => (n + 3) >> 2;
-export const LIDS = [11, 13, 15, 16, 18],
-  STEADY = [0, 1, 2, 3, 4, 7, 8, 9];
-const MOUTH = { w: 80, h: 56, S: 8, P: 64, Q: 128 },
-  EYES = { w: 112, h: 36 },
-  LIPS = [6, 12, 14, 17, 19, 20],
-  FIRM = Array.from({ length: 21 }, (_, i) => i).filter(i => !LIPS.includes(i)); // FIRM: what does not move with speech
 
 /** How much of somebody without a background is shown: only the head, head and shoulders, down to the hips, or all there is in the photo. */
 export type Show = 'head' | 'bust' | 'half' | 'whole';
@@ -249,8 +244,7 @@ export class Light {
   private film!: GPUBuffer;
   private points!: GPUBuffer;
   private box!: GPUBuffer;
-  private say!: Float32Array[];
-  private wide!: Float32Array;
+  private steer!: Steer;
   private rgb!: GPUTexture;
   private from!: GPUTexture;
   private much!: GPUTexture;
@@ -265,16 +259,6 @@ export class Light {
   private eight!: GPUBuffer;
   private lids!: GPUBuffer;
   private parts: { paint: GPUTexture; fix: GPUTexture }[] = [];
-  private like = 0;
-  private sure = 0;
-  private also!: Float32Array;
-  private lid!: Float32Array;
-  private firm = 1;
-  private rest!: Float32Array;
-  private rest1!: Float32Array;
-  private v!: Float32Array;
-  private keys!: Float32Array;
-  private cut!: Float32Array;
   private constructor(
     private dev: GPUDevice,
     private net: Pack,
@@ -292,17 +276,8 @@ export class Light {
     await Promise.all(q.coming);
     return q;
   }
-  /** A tensor as numbers; big ones travel in 8 bits with a scale per row. */
   private read(name: string, from: Pack = this.net) {
-    const t = from.tensors[name],
-      n = t.shape.reduce((a, b) => a * b, 1);
-    if (t.scale === undefined) return new Float32Array(from.bin.slice(t.at, t.at + n * 4));
-    const q = new Int8Array(from.bin, t.at, n),
-      s = new Float32Array(from.bin.slice(t.scale, t.scale + t.shape[0] * 4)),
-      out = new Float32Array(n),
-      each = n / t.shape[0];
-    for (let i = 0; i < n; i++) out[i] = q[i] * s[Math.floor(i / each)];
-    return out;
+    return read(name, from);
   }
   private room(size: number, usage = 0) {
     this.bytes += size;
@@ -452,29 +427,9 @@ ${film >= 0 ? '@group(0) @binding(3) var<storage, read> say: array<vec4f>;' : ''
       dev = this.dev,
       f = (n: number, c: number) => this.field(n * n, c),
       F16 = (globalThis as any).Float16Array;
-    this.wide = this.read('wide');
-    this.like = this.read('mouth.like')[0];
-    this.sure = Math.log(1 + Math.exp(this.read('mouth.sure')[0]));
-    this.also = this.read('mouth.also');
-    this.lid = this.read('part.1.sure');
-    this.say = [
-      'say.0',
-      'say.2',
-      'film',
-      'film2',
-      'mouth.say.0',
-      'mouth.say.2',
-      'mouth.film',
-      'mouth.fit.0',
-      'mouth.fit.2',
-      'mouth.fit.4',
-      'part.1.fit.0',
-      'part.1.fit.2',
-    ].flatMap(n => [this.read(n + '.weight'), this.read(n + '.bias')]);
-    const one = this.say[5].length,
-      two = this.say[7].length,
-      three = this.say[13].length;
-    this.film = this.room((one + two + three) * 4);
+    this.steer = new Steer(this.net);
+    const { one, two, all } = this.steer.sizes;
+    this.film = this.room(all * 4);
     this.box = this.room(32, GPUBufferUsage.UNIFORM);
     this.points = this.room(65 * 16);
     const near = this.read('near'),
@@ -902,10 +857,7 @@ ${eights}
     const dev = this.dev,
       F16 = (globalThis as any).Float16Array,
       get = (n: string) => ('maps' in who ? who.maps[n] : this.read(n, who));
-    this.firm = 'maps' in who ? (who.maps.firm?.[0] ?? 1) : who.tensors.firm ? get('firm')[0] : 1;
-    this.rest = get('rest');
-    this.rest1 = get('rest1');
-    this.v = get('v');
+    this.steer.person(who);
     const rows = (x: Float32Array, c: number, to: GPUBuffer) => {
       const n = x.length / c,
         C = up4(c) * 4,
@@ -927,8 +879,6 @@ ${eights}
     sheets(get('tex2'), deep * 4, this.tex, deep);
     sheets(get('low'), 3, this.lows, 0);
     sheets(get('low2'), 3, this.lows, 1);
-    this.keys = get('keys');
-    this.cut = get('cut');
     const layers = (x: Float32Array, c: number, to: GPUTexture) => {
       const { width: w, height: h } = to,
         n = w * h,
@@ -1019,22 +969,11 @@ ${eights}
       px[j + 3] = 255;
     }
     dev.queue.writeTexture({ texture: base }, px, { bytesPerRow: w * 4 }, [w, h]);
-    // Where a pixel of the photo lies in the face picture: the makers' table is a straight (affine) one, three of its spots say it all.
-    const spot = (x: number, y: number) => {
-        const k = y * RW + x;
-        return [map1[2 * k] + (map2[k] & 31) / 32, map1[2 * k + 1] + (map2[k] >> 5) / 32];
-      },
-      o = spot(0, 0),
-      a = spot(RW - 1, 0),
-      b = spot(0, RH - 1);
-    const X = [(a[0] - o[0]) / (RW - 1), (a[1] - o[1]) / (RW - 1)],
-      Y = [(b[0] - o[0]) / (RH - 1), (b[1] - o[1]) / (RH - 1)],
+    const { o, X, Y, back } = lies(maps),
       n = (x: number) => {
         const s = x.toPrecision(9);
         return /[.e]/.test(s) ? s : s + '.0';
       };
-    const turn = X[0] * Y[1] - X[1] * Y[0],
-      back = [Y[1] / turn, -Y[0] / turn, -X[1] / turn, X[0] / turn]; // from the picture of the head to the photo
     const soft = dev.createTexture({
         size: [RW, RH],
         format: 'r8unorm',
@@ -1092,17 +1031,14 @@ ${view ? CLEAR({ chin: clear!.body.chin, back: back.map(n), at: `vec2f(${n(o[0])
     });
     if (clear && view?.body) {
       // where the middle of the face is in the photo
-      const d = X[0] * Y[1] - X[1] * Y[0],
-        u = 256 - o[0],
-        v = 320 - o[1],
-        stand = new Stand(clear.body, clear.body.joints, view.box, side, [x0 + (u * Y[1] - v * Y[0]) / d, y0 + (v * X[0] - u * X[1]) / d]),
+      const stand = new Stand(clear.body, clear.body.joints, view.box, side, middle(maps)),
         put = (x: Float32Array<ArrayBuffer> | Uint32Array<ArrayBuffer>, usage: number) => {
           const b = dev.createBuffer({ size: x.byteLength, usage: usage | GPUBufferUsage.COPY_DST });
           dev.queue.writeBuffer(b, 0, x);
           return b;
         };
       this.net_ = {
-        back,
+        neck: new Neck(this.steer.rest, back),
         stand,
         to: put(stand.rest, GPUBufferUsage.VERTEX),
         from: put(stand.rest, GPUBufferUsage.VERTEX),
@@ -1113,230 +1049,18 @@ ${view ? CLEAR({ chin: clear!.body.chin, back: back.map(n), at: `vec2f(${n(o[0])
       this.there = dev.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
       dev.queue.writeBuffer(this.there, 16, new Float32Array([1, 0, 0, 0, 0, 0, 0, 0]));
     }
-    this.bind = this.looks(this.pipe, [base, soft], !!clear);
+    this.bind = this.looks(this.pipe, [view && !view.body ? undefined : base, soft], !!clear); // the head alone asks for no photo behind it
   }
-  /** How the whole head is turned: the 2 x 2 matrix, less one, that leads from places around kp to places around q. */
-  private turned(kp: Float32Array, q: Float32Array) {
-    const c = (x: Float32Array, a: number) => STEADY.reduce((v, i) => v + x[i * 3 + a], 0) / STEADY.length,
-      a0 = c(kp, 0),
-      a1 = c(kp, 1),
-      b0 = c(q, 0),
-      b1 = c(q, 1),
-      e = 0.003;
-    let u = e,
-      v = 0,
-      w = e,
-      x = e,
-      y = 0,
-      z = 0,
-      t = e;
-    for (const i of STEADY) {
-      const a = kp[i * 3] - a0,
-        b = kp[i * 3 + 1] - a1,
-        c = q[i * 3] - b0,
-        d = q[i * 3 + 1] - b1;
-      u += a * a;
-      v += a * b;
-      w += b * b;
-      x += c * a;
-      y += c * b;
-      z += d * a;
-      t += d * b;
-    }
-    const D = u * w - v * v;
-    return [(x * w - y * v) / D - 1, (y * u - x * v) / D, (z * w - t * v) / D, (t * u - z * v) / D - 1];
-  }
-  /** The lips as they would be with the head as in the picture, about their own middle and in sizes of the face. */
-  private plain(kp: Float32Array, points = LIPS, ids = FIRM) {
-    const K = this.keys,
-      n = ids.length,
-      ma = [0, 0, 0],
-      mb = [0, 0, 0];
-    for (const i of ids)
-      for (let a = 0; a < 3; a++) {
-        ma[a] += kp[i * 3 + a] / n;
-        mb[a] += K[i * 3 + a] / n;
-      }
-    const S = new Float64Array(9),
-      X = new Float64Array(9);
-    let v = 0;
-    for (const i of ids)
-      for (let a = 0; a < 3; a++) {
-        const p = kp[i * 3 + a] - ma[a];
-        v += (K[i * 3 + a] - mb[a]) ** 2;
-        for (let b = 0; b < 3; b++) {
-          S[a * 3 + b] += p * (kp[i * 3 + b] - ma[b]);
-          X[a * 3 + b] += p * (K[i * 3 + b] - mb[b]);
-        }
-      }
-    const size = Math.sqrt(v / (3 * n)),
-      e = 0.1 * size * size * n;
-    for (let a = 0; a < 3; a++) {
-      S[a * 4] += e;
-      X[a * 4] += e;
-    }
-    const c = (a: number, b: number) => {
-        const i = (a + 1) % 3,
-          j = (a + 2) % 3,
-          k = (b + 1) % 3,
-          l = (b + 2) % 3;
-        return S[i * 3 + k] * S[j * 3 + l] - S[i * 3 + l] * S[j * 3 + k];
-      },
-      D = S[0] * c(0, 0) + S[1] * c(0, 1) + S[2] * c(0, 2),
-      A = new Float64Array(9);
-    for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) for (let k = 0; k < 3; k++) A[a * 3 + b] += (c(k, a) / D) * X[k * 3 + b];
-    const y = new Float32Array(points.length * 3),
-      m = [0, 0, 0];
-    points.forEach((i, j) => {
-      for (let b = 0; b < 3; b++) {
-        let q = 0;
-        for (let a = 0; a < 3; a++) q += (kp[i * 3 + a] - ma[a]) * A[a * 3 + b];
-        y[j * 3 + b] = q;
-        m[b] += q / points.length;
-      }
-    });
-    for (let i = 0; i < y.length; i++) y[i] = (y[i] - m[i % 3]) / size;
-    return y;
-  }
-  /** The numbers steer the network: a small part of it runs right here. */
-  private steer(kp: Float32Array) {
-    const s = this.say,
-      r = this.rest,
-      layer = (x: Float32Array, i: number, bend = true) => {
-        const w = s[i],
-          b = s[i + 1],
-          n = x.length,
-          y = new Float32Array(b.length);
-        for (let j = 0, o = 0; j < y.length; j++) {
-          let v = b[j];
-          for (let i = 0; i < n; i++) v += w[o++] * x[i];
-          y[j] = bend ? v / (1 + Math.exp(-v)) : v;
-        }
-        return y;
-      };
-    const off = new Float32Array(63),
-      rel = (ids: number[]) => {
-        const y = new Float32Array(ids.length * 3);
-        for (let a = 0; a < 3; a++) {
-          let m = 0;
-          for (const i of ids) m += (kp[i * 3 + a] - r[i * 3 + a]) / ids.length;
-          ids.forEach((i, j) => (y[j * 3 + a] = (kp[i * 3 + a] - r[i * 3 + a] - m) * 50));
-        }
-        return y;
-      },
-      lips = rel(LIPS),
-      lids = rel(LIDS),
-      join = (...x: Float32Array[]) => {
-        const y = new Float32Array(x.reduce((a, b) => a + b.length, 0));
-        let o = 0;
-        for (const q of x) {
-          y.set(q, o);
-          o += q.length;
-        }
-        return y;
-      };
-    for (let i = 0; i < 63; i++) off[i] = (kp[i] - r[i]) / this.wide[i];
-    const eight = new Float32Array((8 * 21 + 24) * 4),
-      like = new Float32Array(8),
-      K = this.keys,
-      sharp = 400 * Math.log(1 + Math.exp(this.like)),
-      free = (x: Float32Array, o: number) => {
-        const y = new Float32Array(18);
-        for (let a = 0; a < 3; a++) {
-          let m = 0;
-          for (const i of LIPS) m += x[o + i * 3 + a] / 6;
-          LIPS.forEach((i, j) => (y[j * 3 + a] = x[o + i * 3 + a] - m));
-        }
-        return y;
-      },
-      now = free(kp, 0);
-    // which of the eight mouths fits best is told from the lips alone, with the turn of the head taken out
-    const l0 = this.plain(kp),
-      fit = Array.from({ length: 8 }, (_, q) => {
-        const l8 = this.plain(K.subarray(q * 63, q * 63 + 63)),
-          x = new Float32Array(54);
-        let d = 0;
-        for (let i = 0; i < 18; i++) {
-          const e = l0[i] - l8[i];
-          d += e * e;
-          x[i] = l0[i] * 5;
-          x[18 + i] = l8[i] * 5;
-          x[36 + i] = e * 15;
-        }
-        return (
-          layer(layer(layer(x, 14), 16), 18, false)[0] * 4 - d * 100 * this.sure - (this.firm > 1 && [1, 3, 6, 7].includes(q) ? 30 : 0)
-        );
-      }),
-      top = Math.max(...fit);
-    for (let q = 0; q < 8; q++) {
-      const f = free(K, q * 63);
-      let d = 0;
-      for (let i = 0; i < 18; i++) d += (f[i] - now[i]) ** 2;
-      like[q] = -d * sharp;
-      for (let i = 0; i < 21; i++) eight.set(K.subarray(q * 63 + i * 3, q * 63 + i * 3 + 3), (q * 21 + i) * 4);
-      eight.set(this.turned(kp, K.subarray(q * 63, q * 63 + 63)), (168 + q) * 4);
-      eight.set([this.cut[q * 2], this.cut[q * 2 + 1], fit[q] - top], (176 + q) * 4);
-    }
-    [5, 2, 3].forEach((l, e) => {
-      eight[(184 + e) * 4 + 2] = fit[l] - top + this.also[e] - (this.firm > 1 ? 9 : 0);
-    });
-    eight[189 * 4 + 2] = this.firm; // drawn characters: the whole mouth from one picture at a time, and no teeth held in place
-    {
-      // and how open each eye is, from the lids alone
-      const a = this.plain(kp, LIDS, STEADY),
-        r0 = this.plain(K, LIDS, STEADY),
-        r3 = this.plain(K.subarray(189, 252), LIDS, STEADY),
-        x = new Float32Array(45);
-      let u = 0,
-        v = 1e-6;
-      for (let i = 0; i < 15; i++) {
-        const e = r3[i] - r0[i];
-        u += (a[i] - r0[i]) * e;
-        v += e * e;
-        x[i] = a[i] * 5;
-        x[15 + i] = (a[i] - r0[i]) * 15;
-        x[30 + i] = e * 15;
-      }
-      if (this.firm > 1) {
-        const m = (ids: number[], a: number) => ids.reduce((v, i) => v + kp[i * 3 + a], 0) / ids.length,
-          e = [m([11, 12, 13], 0), m([11, 12, 13], 1), m([14, 15, 16], 0), m([14, 15, 16], 1)],
-          y = (e[1] + e[3]) / 2,
-          low = m([17, 18, 19, 20], 1) - y;
-        eight[189 * 4 + 3] = 1 / (1 + Math.exp((0.35 - u / v) * 3000));
-        eight.set([...e, Math.hypot(e[2] - e[0], e[3] - e[1]), y + 0.62 * low, 20 / low, 0], 190 * 4);
-      }
-      layer(layer(x, 20), 22, false).forEach((o, e) => {
-        eight[(187 + e) * 4 + 2] = 1 / (1 + Math.exp(((u / v - this.lid[0]) * this.lid[1] - o * 4) * 4));
-      });
-    }
-    const z = layer(layer(join(off, this.v, lips, lids), 0), 2),
-      m = layer(layer(join(off, lips, this.v, like), 8), 10),
-      film = join(layer(z, 4, false), layer(z, 6, false), layer(m, 12, false));
-    const mean = (ids: number[], a: number) => ids.reduce((v, i) => v + kp[i * 3 + a], 0) / ids.length,
-      box = new Float32Array(8),
-      p = new Float32Array(65 * 4),
-      put = (i: number, w: number, h: number, c: number[]) => {
-        const q = (v: number, n: number) => Math.min(256 - n, Math.max(0, Math.floor((v + 1) * 128 - n / 2 + 0.5)));
-        box.set([q(c[0], w), q(c[1], h), ...c], i * 4);
-      };
-    const mouth = [0, 1].map(a => mean([17, 18, 19, 20], a)),
-      eyes = [0, 1].map(a => {
-        const e = mean([11, 12, 13, 14, 15, 16], a);
-        return e + 0.21 * (mouth[a] - e);
-      });
-    put(0, MOUTH.w, MOUTH.h, mouth);
-    put(1, EYES.w, EYES.h, eyes);
-    [kp, r, this.rest1].forEach((q, k) => {
-      for (let i = 0; i < 21; i++) p.set(q.subarray(i * 3, i * 3 + 3), (k * 21 + i) * 4);
-    });
-    [r, this.rest1].forEach((q, k) => p.set(this.turned(kp, q), (63 + k) * 4));
-    this.dev.queue.writeBuffer(this.eight, 0, eight);
-    this.dev.queue.writeBuffer(this.film, 0, film);
-    this.dev.queue.writeBuffer(this.box, 0, box);
-    this.dev.queue.writeBuffer(this.points, 0, p);
+  private told(kp: Float32Array) {
+    const t = this.steer.of(kp),
+      put = (to: GPUBuffer, x: Float32Array<ArrayBuffer>) => this.dev.queue.writeBuffer(to, 0, x);
+    put(this.eight, t.eight);
+    put(this.film, t.film);
+    put(this.box, t.box);
+    put(this.points, t.points);
   }
   private draw(kp: Float32Array) {
-    this.steer(kp);
+    this.told(kp);
     const e = this.dev.createCommandEncoder(),
       c = e.beginComputePass();
     for (const s of this.steps) {
@@ -1366,28 +1090,9 @@ ${view ? CLEAR({ chin: clear!.body.chin, back: back.map(n), at: `vec2f(${n(o[0])
   private hold(kp: Float32Array) {
     const net = this.net_;
     if (!net) return;
-    const r = this.rest,
-      c = (q: Float32Array, a: number) => STEADY.reduce((v, i) => v + q[i * 3 + a], 0) / STEADY.length,
-      [a, b, p, q] = [c(r, 0), c(r, 1), c(kp, 0), c(kp, 1)];
-    let s = 0,
-      k = 0;
-    for (const i of STEADY) {
-      const u = r[i * 3] - a,
-        v = r[i * 3 + 1] - b,
-        x = kp[i * 3] - p,
-        y = kp[i * 3 + 1] - q;
-      s += u * y - v * x;
-      k += u * x + v * y;
-    }
-    const turn = Math.atan2(s, k),
-      // the motion network lifts the head a little for good, which makes every neck longer: only what changes counts
-      high = q - b;
-    net.high = net.high === undefined ? high : net.high + 0.012 * (high - net.high);
-    const x = 256 * (p - a),
-      y = 256 * 0.4 * (high - net.high),
-      [m0, m1, m2, m3] = net.back;
-    net.held = { turn, x: m0 * x + m1 * y, y: m2 * x + m3 * y };
-    this.dev.queue.writeBuffer(this.there!, 16, new Float32Array([Math.cos(turn), Math.sin(turn), a, b, p, q, 0, 0]));
+    const { held, still } = net.neck.hold(kp);
+    net.held = held;
+    this.dev.queue.writeBuffer(this.there!, 16, still);
   }
   /** Draws one picture onto the canvas; done when the graphics chip is done. */
   show(kp: Float32Array, at = performance.now() / 1000) {
@@ -1445,17 +1150,17 @@ ${view ? CLEAR({ chin: clear!.body.chin, back: back.map(n), at: `vec2f(${n(o[0])
     return now;
   }
   private there?: GPUBuffer;
-  private net_?: { held?: Held; high?: number; back: number[]; stand: Stand; to: GPUBuffer; from: GPUBuffer; faces: GPUBuffer };
+  private net_?: { held?: Held; neck: Neck; stand: Stand; to: GPUBuffer; from: GPUBuffer; faces: GPUBuffer };
   /** How much of the person is there already, 0 to 1: they come out of nothing and go again. */
   appear(share: number) {
     if (this.there)
       this.dev.queue.writeBuffer(
         this.there,
         0,
-        new Float32Array([share, performance.now() / 1000, (this.cut[0] + 40) / 256, (this.cut[1] + 28) / 256]),
+        new Float32Array([share, performance.now() / 1000, (this.steer.cut[0] + 40) / 256, (this.steer.cut[1] + 28) / 256]),
       );
   }
-  private looks(pipe: GPURenderPipeline, more: GPUTexture[] = [], clear = false) {
+  private looks(pipe: GPURenderPipeline, more: (GPUTexture | undefined)[] = [], clear = false) {
     return this.dev.createBindGroup({
       layout: pipe.getBindGroupLayout(0),
       entries: [
@@ -1467,7 +1172,7 @@ ${view ? CLEAR({ chin: clear!.body.chin, back: back.map(n), at: `vec2f(${n(o[0])
       ]
         .map((resource, binding) => ({ binding, resource: resource as GPUBindingResource }))
         .filter(b => !clear || b.binding < 10) // what is behind them is not asked for
-        .concat(more.map((t, i) => ({ binding: 12 + i, resource: t.createView() })))
+        .concat(more.flatMap((t, i) => (t ? [{ binding: 12 + i, resource: t.createView() }] : [])))
         .concat(this.there && pipe === this.pipe ? [{ binding: 14, resource: { buffer: this.there } }] : []),
     });
   }
@@ -1477,7 +1182,7 @@ ${view ? CLEAR({ chin: clear!.body.chin, back: back.map(n), at: `vec2f(${n(o[0])
       set = this.dev.createQuerySet({ type: 'timestamp', count: 2 * n }),
       a = this.dev.createBuffer({ size: 16 * n, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }),
       b = this.dev.createBuffer({ size: 16 * n, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-    this.steer(kp);
+    this.told(kp);
     const e = this.dev.createCommandEncoder();
     this.steps.forEach((s, i) => {
       const c = e.beginComputePass({

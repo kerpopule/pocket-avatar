@@ -11,7 +11,8 @@ import { back, face, opened, packed } from './keep';
 import type { Show } from './photo/light';
 import { bodyFor } from './bodies';
 import { ears, listen, type Ear } from './ear';
-import { missing } from './photo/able';
+import { chipless, missing } from './photo/able';
+import { possible } from './photo/pen';
 import { own } from './photo/files';
 import { PhotoLive } from './photo/live';
 import { PhotoAvatar, type Step } from './photo/photo';
@@ -191,6 +192,7 @@ export class Avatar {
           this.engine = new PhotoAvatar((step: Step, share) => {
             if (step === 'load') this.options.progress?.('face', share);
           });
+          this.engine.cpu = await chipless();
           await this.engine.load();
         }
         this.engine.thrifty = !!this.options.thrifty;
@@ -248,7 +250,8 @@ export class Avatar {
     this.watch = window.setInterval(() => {
       if (this.live?.gone && !document.hidden && !this.asleep) {
         this.live = undefined;
-        if (++this.fell > 3) return clearInterval(this.watch); // the graphics chip gives up again and again: the picture stays
+        if (++this.fell > 1 && this.engine && possible()) this.engine.cpu = true; // the graphics chip gave up twice: the processor goes on
+        if (this.fell > 3) return clearInterval(this.watch);
         this.turn = this.turn
           .catch(() => {})
           .then(() => this.wake())

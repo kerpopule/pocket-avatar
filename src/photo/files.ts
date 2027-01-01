@@ -73,7 +73,7 @@ export const PY = [
 
 export type Feeds = Record<string, { data: Float32Array | BigInt64Array; shape: number[] }>;
 export type Maps = { roi: [number, number, number, number]; mask: Float32Array; map1: Int16Array; map2: Uint16Array };
-export type Step = 'load' | 'face' | 'plan' | 'draw';
+export type Step = 'load' | 'face' | 'learn' | 'plan' | 'draw'; // learn: how much of a new photo is done, only said where that takes long
 
 /** The Python runtime (Pyodide) and what it needs; loaded ahead, so that the bar moves and a stalled download is noticed. */
 export const RUN: [string, number][] = [
