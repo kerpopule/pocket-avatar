@@ -18,6 +18,8 @@ Pocket Avatar stands on the work of others. All of it may be used commercially (
 | Brain for the device, only if the visitor downloads it | [LFM2.5-VL-450M](https://huggingface.co/onnx-community/LFM2.5-VL-450M-ONNX) and [LFM3-VL-2B](https://huggingface.co/onnx-community/LFM3-VL-2B-ONNX) by Liquid AI, as ONNX by onnx-community, loaded from there | LFM Open License v1.0, see below | no |
 | Runs that brain | [transformers.js](https://github.com/huggingface/transformers.js) by Hugging Face | Apache 2.0 | no |
 | Listening | [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) by Telegram, trained on YODAS v3 (CC BY 3.0), and [Silero VAD](https://github.com/snakers4/silero-vad), loaded from there | Apache 2.0, MIT | no |
+| The 3D avatar (`3d/`): body, clothes, hair, moves, studio | [Crayon Humans](https://github.com/hyp3rclaw/crayon-humans) by Crayon, and what it is made of | code Apache 2.0, art CC BY 4.0 with the visible line "Made with Crayon Humans by Crayon" | much; every source with its licence is in [`3d/CREDITS.md`](3d/CREDITS.md) |
+| Its head | [GNM Head v4](https://github.com/google/GNM) by Google | Apache 2.0 | packed for the browser and joined to the body |
 | Base of the example app | [gnm-live-face](https://github.com/chengboonrong/gnm-live-face) by Chris Cheng | MIT | changed |
 | Sounds to lips for the simple mouth | [HeadAudio, TalkingHead](https://github.com/met4citizen/TalkingHead) by Mika Suominen | MIT | no |
 | Runs the networks | [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) by Microsoft | MIT | its memory limit can be set (`scripts/ort.mjs`) |

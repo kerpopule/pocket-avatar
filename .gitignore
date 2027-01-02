@@ -6,3 +6,16 @@ app/public/files
 __pycache__
 .wrangler
 *.log
+
+# the 3D part: its models and pictures come from Hugging Face (npm run assets:3d)
+3d/**
+!3d/**/
+!3d/**/*.js
+!3d/**/*.mjs
+!3d/**/*.css
+!3d/**/*.html
+!3d/**/*.md
+!3d/**/LICENSE*
+!3d/**/NOTICE*
+!3d/licenses/*
+!3d/files.json

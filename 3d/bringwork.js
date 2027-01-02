@@ -1,0 +1,8 @@
+import { Fitting } from './fitting.js';
+let F = null, stop = false, all = [];
+onmessage = async ({ data: m }) => {
+  if (m.t === 'stop') { stop = true; return; } if (m.t !== 'go') return; stop = false; let box = [], size = 0, told = 0, total = m.files.length, n = 0; const near = new Map(m.files.map(f => [f.path, f.file])), send = () => { if (box.length) { const s = [...new Set(box.map(c => c.z.buffer))]; postMessage({ t: 'clips', L: box }, s); box = []; size = 0; } postMessage({ t: 'at', n, total, done: F.done, bad: F.bad.length }); told = performance.now(); };
+  F = new Fitting(m.lib, m.maps, m.o); F.more = k => { total += k; n += 0; }; const out = c => { if (c.z.byteOffset || c.z.byteLength !== c.z.buffer.byteLength) c = { ...c, z: c.z.slice() }; box.push(c); size += c.z.length; if (box.length >= 100 || size > 4e6) send(); };
+  for (const { path, file } of m.files) { if (stop) break; try { const b = new Uint8Array(await file.arrayBuffer()), side = new Map(); if (/\.gltf$/i.test(path)) for (const [k, f] of near) if (/\.bin$/i.test(k) && k.split('/').slice(0, -1).join('/') === path.split('/').slice(0, -1).join('/')) side.set(k.split('/').pop(), new Uint8Array(await f.arrayBuffer())); if (/\.zip$/i.test(path)) { const was = F.done + F.bad.length; await F.file(path, b, out, null); n += Math.max(0, F.done + F.bad.length - was); } else await F.file(path, b, out, u => side.get(u.split('/').pop())); } catch (e) { F.fail(path, e); } n++; if (performance.now() - told > 150) { send(); await new Promise(r => setTimeout(r)); } }
+  await F.settle(); send(); postMessage({ t: 'end', bad: F.bad, report: F.report(), stopped: stop });
+};

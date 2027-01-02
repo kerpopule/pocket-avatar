@@ -1,0 +1,50 @@
+import * as THREE from 'three';
+import FAB from './fabrics.js';
+import { GATHER, GATHERED } from './gather.js';
+import { CREASE, clothReady, clothScan, grazed } from './cloths.js';
+import { S, N, NAME, SIZE, ROUGH, SHEEN, BUMP, TONE, build } from './weave.js';
+let tiles = null, asked = false;
+const U = { fabT: { value: null }, fabOn: { value: 0 }, fabS: { value: null }, fSlot: { value: new Float32Array(N).fill(-1) }, fScan: { value: Array.from({ length: N }, () => new THREE.Vector4(1, 0, 0, 0)) }, cCrease: CREASE, ...GATHER };
+const LIKE = [null, 'canvas', 'denim', 'jersey', 'herring', 'poplin', 'jersey', 'satin', 'leather'], FOLD = [0, .42, .30, .30, .20, .50, .34, .40, .35, 0, 0], ROWS = (p, sex) => FAB[p.outfit ? p.name : `${sex}_${p.name}`] || [], scans = new Map(); let laid = '', wish = 0;
+export async function scanned(parts, sex, px, done = () => { }) {
+  const L = [...new Set(parts.flatMap(p => ROWS(p, sex).map(r => r[1])))].filter(k => LIKE[k]).sort((a, b) => a - b), n = px >= 4096 ? 2048 : 1024, key = L.join() + '@' + n; if (!L.length || key === laid) return; const me = ++wish, O = await Promise.all(L.map(k => { const id = LIKE[k] + n; if (!scans.has(id)) scans.set(id, clothScan(LIKE[k], n).catch(e => { scans.delete(id); throw e; })); return scans.get(id); })); if (me !== wish) return;
+  const m = O[0].n, d = new Uint8Array(m * m * 4 * O.length); O.forEach((o, i) => d.set(o.data, m * m * 4 * i)); const t = new THREE.DataArrayTexture(d, m, m, O.length); t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; t.onUpdate = () => { t.image.data = null; };
+  U.fabS.value?.dispose(); U.fabS.value = t; laid = key; U.fSlot.value.fill(-1); L.forEach((k, i) => { U.fSlot.value[k] = i; U.fScan.value[k].set(O[i].size, O[i].bump, O[i].tone, 0); }); for (const id of scans.keys()) if (!L.some(k => LIKE[k] + n === id)) scans.delete(id); done();
+}
+export function weaveReady(done = () => { }) {
+  if (asked) return; asked = true; const put = o => { if (!tiles) lay(o); done(); }, here = () => put(tiles || build()); try { const W = new Worker(new URL('weave.js', import.meta.url), { type: 'module' }); W.onmessage = e => { W.terminate(); put(e.data); }; W.onerror = () => { W.terminate(); here(); }; W.postMessage(0); } catch { here(); }
+}
+function lay(o) { tiles = o; const t = new THREE.DataArrayTexture(tiles, S, S, N); t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; U.fabT.value = t; U.fabOn.value = 1; clothReady().catch(console.error); }
+export function bolt(p, sex) {
+  const rows = FAB[p.outfit ? p.name : `${sex}_${p.name}`], o = new Float32Array(p.nr * 3); if (!rows) return o; const r = new Int32Array(p.nr).map((_, i) => i), f = i => { while (r[i] !== i) i = r[i] = r[r[i]]; return i; };
+  for (let i = 0; i < p.idx.length; i += 3) { let a = f(p.idx[i]); for (const k of [1, 2]) { const b = f(p.idx[i + k]); if (b < a) { r[a] = b; a = b; } else r[b] = a; } }
+  const at = new Map(rows.map(x => [x[0], x])); for (let i = 0; i < p.nr; i++) { const x = at.get(f(i)) || at.get(p.knit?.like[f(i)]) || rows[0], u = p.uv[i * 2], v = p.uv[i * 2 + 1]; o[i * 3] = x[2] * u + x[3] * v; o[i * 3 + 1] = x[4] * u + x[5] * v; o[i * 3 + 2] = x[1]; } if (p.sim && p.strip) for (let i = p.strip; i < p.nr; i++) o[i * 3 + 2] += .06; if (p.wrong) for (const i of p.wrong) o[i * 3 + 2] += .25; return o;
+}
+const arr = a => `float[${N}](${a.map(x => x.toFixed(4)).join()})`;
+export const dyeOf = m => m.userData.dye ??= { dye: { value: new THREE.Color(1, 1, 1) }, dyeK: { value: 0 } };
+export function woven(s, m) {
+  if (m.cloths) return m.cloths.shader(s, m);
+  Object.assign(s.uniforms, U, dyeOf(m)); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 fab; attribute vec4 rest; varying vec3 vFab; varying vec4 vRest;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvFab = fab; vRest = rest;');
+  s.uniforms.fabFold = { value: m.userData.shoe || m.userData.still ? 0 : m.userData.tight ? .3 : 1 }; s.fragmentShader = grazed(s.fragmentShader).replace('#include <common>', `#include <common>
+${GATHERED}varying vec4 vRest;
+uniform highp sampler2DArray fabS; uniform float fSlot[${N}], fabFold; uniform vec4 fScan[${N}]; uniform sampler2D cCrease; const float fFold[${N}] = ${arr(FOLD)};
+varying vec3 vFab; uniform highp sampler2DArray fabT; uniform float fabOn; uniform vec3 dye; uniform float dyeK;
+const float fSize[${N}] = ${arr(SIZE)}; const float fRough[${N}] = ${arr(ROUGH)}; const float fSheen[${N}] = ${arr(SHEEN)}; const float fBump[${N}] = ${arr(BUMP)}; const float fTone[${N}] = ${arr(TONE)};`)
+    .replace('#include <map_fragment>', `#include <map_fragment>
+int fk = int( vFab.z + .5 ); if ( fk > 0 && fk == int( dyeK + .5 ) ) diffuseColor.rgb = min( diffuseColor.rgb * dye, vec3( .9 ) ); bool fOn = fabOn > .5 && fk > 0; vec4 fw = vec4( .5 ); vec3 fc = vec3( 0. ); vec2 fSl = vec2( 0. ); float fm = 0.;
+if ( fOn ) { fc = texture( cCrease, vFab.xy / ${CREASE.size.toFixed(3)} ).rgb * 2. - 1.; float fT, fL = fSlot[ fk ]; if ( fL >= 0. && fabFold > .1 ) { vec4 z = fScan[ fk ]; vec3 q = texture( fabS, vec3( vFab.xy / z.x, fL ) ).rgb * 2. - 1.; fw = vec4( q * .5 + .5, .5 - q.b * .35 ); fSl = q.rg * z.y; fT = 1. + q.b * z.z; } else { fw = texture( fabT, vec3( vFab.xy / fSize[ fk ], float( fk ) ) ); fSl = ( fw.rg * 2. - 1. ) * fBump[ fk ]; fT = 1. + ( fw.b - .5 ) * fTone[ fk ] * 1.6; } if ( fabFold > .1 ) { vec3 G = gather( vRest, dFdx( vFab.xy ), dFdy( vFab.xy ) ); fSl += fc.rg * fFold[ fk ] * .55 + G.xy * fabFold * min( 1.5, fFold[ fk ] * 3. ); fT = ( fT + fc.b ) * ( 1. + G.z * .10 * fabFold ); } fm = texture( fabT, vec3( vFab.xy / fSize[ 0 ], 0. ) ).b - .5; diffuseColor.rgb *= max( 0., fT + fm * .06 ); }`)
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif ( fOn ) roughnessFactor = clamp( fRough[ fk ] + ( fw.a - .5 ) * .5 + fm * .2, .05, 1. );')
+    .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif ( fk == 9 ) metalnessFactor = 1.;')
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+if ( fOn ) { vec3 q0 = dFdx( vViewPosition ), q1 = dFdy( vViewPosition ); vec2 a = dFdx( vFab.xy ), b = dFdy( vFab.xy ); float d = a.x * b.y - a.y * b.x; vec3 fT = ( q1 * a.y - q0 * b.y ) * sign( d ), fB = ( q0 * b.x - q1 * a.x ) * sign( d ); float l = max( dot( fT, fT ), dot( fB, fB ) ); if ( l > 0. ) { l = inversesqrt( l ); vec2 h = fSl; normal = normalize( normal + ( fT * h.x + fB * h.y ) * l ); } }`)
+    .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_SHEEN\nif ( fOn ) material.sheenColor *= fSheen[ fk ];\n#endif');
+}
+export function weaveTiles(parts, sex) { asked = true; if (!tiles) lay(build()); const on = new Set(parts.flatMap(p => (FAB[p.outfit ? p.name : `${sex}_${p.name}`] || []).map(r => r[1]))); on.delete(0); return [...on].sort((a, b) => a - b).map(l => { const z = scans.get(LIKE[l] + 1024) || scans.get(LIKE[l] + 2048); if (z && U.fSlot.value[l] >= 0) return threadsOf(l, z); const c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), d = g.createImageData(S, S); for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const o = (l * S * S + (S - 1 - y) * S + x) * 4, i = (y * S + x) * 4, nx = tiles[o] / 127.5 - 1, ny = tiles[o + 1] / 127.5 - 1; d.data[i] = tiles[o]; d.data[i + 1] = tiles[o + 1]; d.data[i + 2] = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny)) * 127.5 + 127.5; d.data[i + 3] = 255; } g.putImageData(d, 0, 0); return [`${NAME[l]}_normal_${Math.round(SIZE[l] * 1000)}mm.png`, c]; }); }
+const threadsOf = async (l, z) => { const { data: d, n, size, bump } = await z, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'), I = g.createImageData(n, n), a = I.data; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const o = ((n - 1 - y) * n + x) * 4, i = (y * n + x) * 4, u = (d[o] / 127.5 - 1) * bump, v = (d[o + 1] / 127.5 - 1) * bump, r = 127.5 / Math.sqrt(u * u + v * v + 1); a[i] = 127.5 + u * r; a[i + 1] = 127.5 + v * r; a[i + 2] = 127.5 + r; a[i + 3] = 255; } g.putImageData(I, 0, 0); return [`${NAME[l]}_normal_${Math.round(size * 1000)}mm.png`, c]; };
+export async function dyed(d, p, k, dye) {
+  const b = await createImageBitmap(new Blob([d], { type: 'image/jpeg' }), { premultiplyAlpha: 'none' }), W = b.width, H = b.height, c = document.createElement('canvas'), q = document.createElement('canvas'); c.width = q.width = W; c.height = q.height = H; const g = c.getContext('2d', { willReadFrequently: true }), h = q.getContext('2d', { willReadFrequently: true }), F = p.geo.attributes.fab.array; g.drawImage(b, 0, 0); b.close();
+  h.lineWidth = 6; h.lineJoin = 'round'; h.beginPath(); for (let i = 0; i < p.idx.length; i += 3) { if (Math.round(F[p.idx[i] * 3 + 2]) !== k) continue; for (let e = 0; e < 3; e++) h[e ? 'lineTo' : 'moveTo'](p.uv[p.idx[i + e] * 2] * W, (1 - p.uv[p.idx[i + e] * 2 + 1]) * H); h.closePath(); } h.fill(); h.stroke();
+  const lut = dye.map(x => Uint8ClampedArray.from({ length: 256 }, (_, i) => { i /= 255; const l = Math.min(.9, (i <= .04045 ? i / 12.92 : ((i + .055) / 1.055) ** 2.4) * x); return (l <= .0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - .055) * 255 + .5; })), step = 512;
+  for (let y = 0; y < H; y += step) { const a = g.getImageData(0, y, W, Math.min(step, H - y)), m = h.getImageData(0, y, W, Math.min(step, H - y)).data, o = a.data; for (let i = 0; i < o.length; i += 4) if (m[i + 3] > 127) { o[i] = lut[0][o[i]]; o[i + 1] = lut[1][o[i + 1]]; o[i + 2] = lut[2][o[i + 2]]; } g.putImageData(a, 0, y); }
+  return new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/jpeg', .92))).arrayBuffer());
+}

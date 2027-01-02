@@ -37,6 +37,10 @@ The network that draws every face is **2.1 MB**.
 
 **Headshot, half body or full body, on any background.** They breathe, shift their weight and let their arms hang while they talk. Works with your own photo too: it finds you, cuts you out, and does all of that in your browser.
 
+<img src="docs/solid.webp" width="100%" alt="A photo, then the head in clay, the skin from the photo, and the finished person in 3D">
+
+**New, and still a beta: the same photo in 3D.** It builds the head, the skin, the hair and the body in front of you, in under a minute on a current computer, in your browser. Then it talks, listens, answers, dances, and lets you change hair, facial hair, clothes and body. Works in airplane mode too. [How to use it](#the-same-photo-in-3d)
+
 Everybody you see here is invented, and every frame was drawn by Pocket Avatar.
 
 ## Try it, keep it
@@ -48,6 +52,7 @@ Open **[darlow.me/avatar](https://darlow.me/avatar)** on your phone or computer.
 - Choose from 41 voices, mix two, or record your own
 - Pick one of **31 languages**, from Hindi, Indonesian, Japanese, Korean and Vietnamese to Arabic and Spanish. They speak it, understand it and answer in it
 - Press **Talk** and have a conversation, or type something and hear it at once; one more button makes a video of it
+- Switch from **Photo** to **3D** (beta), and the photo becomes a whole person you can dress, style and ask to dance
 - **Go offline:** download a brain once, switch on airplane mode, and keep talking
 - **Let it see you:** switch the camera on during a talk and show it something. The pictures never leave your device
 - The people and voices you make stay in your browser. Hold one down to rename or delete it
@@ -93,7 +98,7 @@ const talk = await avatar.converse({
 | `characters`, `voices`, `languages` | Everybody, and everything they can sound like |
 | `missing()` | Why this browser cannot do it, or nothing |
 
-Four small pages to start from are in [`examples/`](examples). Try them like this:
+Five small pages to start from are in [`examples/`](examples). Try them like this:
 
 ```bash
 git clone https://github.com/kerpopule/pocket-avatar && cd pocket-avatar
@@ -117,6 +122,29 @@ await avatar.change({ photo: file, show: 'half' });
 ```
 
 There should be one person in the photo. If their feet are in it, they stand; if not, they end where the photo ends. [`examples/body.html`](examples/body.html) shows all of it.
+
+### The same photo in 3D
+
+A beta: the likeness is good with some faces and only fair with others, and hair is the weakest part. It is a page of its own in [`3d/`](3d), put into yours as an iframe. Its code is here, its models, skins, clothes and moves (about 300 MB, a visitor only loads what is used) are on Hugging Face:
+
+```bash
+npm run assets:3d      # once, into 3d/
+npm run dev            # then open /examples/solid.html
+```
+
+```js
+const solid = document.querySelector('iframe').contentWindow.solid;   // <iframe src="/3d/?in">
+await solid.ready;
+await solid.make(photo, { sex: 'female', size: 'bust', step: (what, part) => console.log(what, part) });
+solid.size('full');                      // bust, half, full
+solid.panel(element);                    // the choices: hair, facial hair, clothes, body
+await solid.tell('dance');               // wave, sit down, jump …
+solid.live.go(at => { /* start your sound now */ });
+solid.live.speech(samples);              // 24000 numbers a second, in one or many pieces: lips, face and hands follow
+solid.live.over();
+```
+
+[`examples/solid.html`](examples/solid.html) shows all of it. Body, clothes, hair strands and most moves: **Made with Crayon Humans by Crayon** ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), please keep that line where people see it. The head is Google's GNM. All sources: [`3d/CREDITS.md`](3d/CREDITS.md).
 
 ### Have the whole app on your own website
 
@@ -202,6 +230,7 @@ What a visitor loads, once (it is kept for the next visit):
 | The first half or full body of a ready-made character | about 6 MB each |
 | Half or full body with a photo of your own | 25 MB more, once |
 | The first conversation | 35 MB more |
+| The first person in 3D | about 100 to 220 MB more |
 | A brain for the device, only if you ask for it | 0.3 or 1.3 GB more |
 | Every person you make | about 6 MB, kept in your browser |
 
@@ -261,6 +290,6 @@ A star helps others find it.
 
 ## Thanks
 
-Pocket Avatar stands on open work by Ampixa, Ant Group, Kuaishou, Sam Bhattacharyya (Longpipe), hexgrad, drmhse, Kyutai, vidalmaxime, Telegram, Liquid AI, Hugging Face, Chris Cheng, Mika Suominen, Callable, Google and many more. Who did what, with all licences: [THIRD_PARTY.md](THIRD_PARTY.md).
+Pocket Avatar stands on open work by Ampixa, Ant Group, Kuaishou, Sam Bhattacharyya (Longpipe), hexgrad, drmhse, Kyutai, vidalmaxime, Telegram, Liquid AI, Hugging Face, Chris Cheng, Mika Suominen, Callable, Google, Crayon and many more. Who did what, with all licences: [THIRD_PARTY.md](THIRD_PARTY.md).
 
 Made by [Steve Darlow](https://darlow.me).

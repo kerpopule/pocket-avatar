@@ -1,0 +1,25 @@
+// How much of the teeth a speaking mouth shows. A speech model moves lips without knowing this person's teeth; here the lips are held to them:
+// the upper lip keeps covering most of the upper row, the lower lip rides up with the jaw and hides the lower row, and what still shows lies in the shade of the lips.
+const ss = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+const soft = (e, a, c) => e < a ? e : a + (1 - Math.exp(-(e - a) / c)) * c;   // free up to a, then ever slower, never past a + c
+// low(i): does this point of the teeth go with the lower jaw
+export function mouthOf({ H, n, rest, k: u = 1, low }) {
+  const mm = .001 * u, X = i => Math.abs(rest[3 * i]), Y = i => rest[3 * i + 1], Z = i => rest[3 * i + 2], U = [], L = []; let zf = -9; for (let i = 0; i < n; i++) if (H.g_upper_lip[i] && X(i) < 6 * mm) zf = Math.max(zf, Z(i));
+  for (let i = 0; i < n; i++) if (!H.comp[i] && Z(i) > zf - 30 * mm) { if (H.g_upper_lip[i]) U.push(i); else if (H.g_lower_lip[i]) L.push(i); }
+  // the edge of each lip, and of each row of teeth, in five places across
+  const at = [0, 5, 10, 15, 20].map(v => v * mm), pick = (A, s, f = A.reduce((m, i) => X(i) < 6 * mm ? Math.max(m, Z(i)) : m, -9)) => at.map(x => { const c = A.filter(i => Math.abs(X(i) - x) < 3.4 * mm && Z(i) > f - (9 + x / mm * .5) * mm).sort((a, b) => s * (Y(a) - Y(b))); return c.slice(0, 6); });
+  const T = [], B = []; for (let i = 0; i < n; i++) { const c = H.comp[i]; if (!c || c === 1 || c === 4) continue; (low(i) ? B : T).push(i); }
+  const eU = pick(U, 1), eL = pick(L, -1), line = (A, s) => at.map(x => { const c = A.filter(i => Math.abs(X(i) - x) < 3 * mm && Z(i) > zf - (14 + x / mm * .7) * mm).sort((a, b) => s * (Y(a) - Y(b))); return c.slice(0, 5); }), tU = line(T, 1), tL = line(B, -1);
+  const yc = (Math.min(...eU[0].map(Y)) + Math.max(...eL[0].map(Y))) / 2, W = [];
+  for (let i = 0; i < n; i++) { if (H.comp[i]) continue; const x = X(i), z = Z(i), y = Y(i) - yc; if (x > 34 * mm || Math.abs(y) > 26 * mm || z < zf - 26 * mm) continue; const up = H.g_upper_lip[i] ? 1 : H.g_lower_lip[i] ? 0 : y > 0 ? 1 : 0, f = ss(30 * mm, 15 * mm, x) * ss(zf - 24 * mm, zf - 13 * mm, z) * (up ? ss(17 * mm, 5 * mm, y) : ss(22 * mm, 8 * mm, -y)); if (f > .004) W.push([i, up, f, Math.min(3.999, x / mm / 5)]); }
+  const mean = (A, c, e) => { let s = 0; for (const i of A) s += c[3 * i + e]; return A.length ? s / A.length : NaN; }, du = new Float32Array(5), dl = new Float32Array(5), out = { front: Math.max(...T.filter(i => X(i) < 6 * mm).map(Z)), lip: 0, curve: 0, gap: 0, show: 0, W: W.length, T, B };
+  const fill = a => { let last = a.find(v => v === v) ?? 0; for (let k = 0; k < 5; k++) a[k] = last = a[k] === a[k] ? a[k] : last; };
+  // free: how many millimetres of the upper row may show without resistance; a laugh may show more
+  return { ...out, hold(cur, { free = 1.6, more = 2.2, under = -1.2 } = {}) {
+    const a = [], b = []; for (let k = 0; k < 5; k++) { const yu = mean(eU[k], cur, 1), yl = mean(eL[k], cur, 1), e = yu - mean(tU[k], cur, 1), g = mean(tL[k], cur, 1) - yl, gap = yu - yl; a.push(yu); b.push(yl); du[k] = Math.max(0, e - soft(e, free * mm, more * mm)); dl[k] = Math.max(0, g - soft(g, under * mm, .7 * mm)); const over = du[k] + dl[k] - Math.max(0, gap - .6 * mm); if (over > 0) { const q = du[k] + dl[k]; du[k] -= over * du[k] / q; dl[k] -= over * dl[k] / q; } }
+    if (globalThis.__mo) globalThis.__mo = [du, dl, a, b, tU.map(v => mean(v, cur, 1)), tL.map(v => mean(v, cur, 1)), tL.map(v => v.length)].map(v => [...v].map(q => +(q > 1 ? (q * 1e3 % 1e3) : q).toFixed(4)));
+    fill(du); fill(dl); fill(a); fill(b); for (const v of [du, dl]) { const q = [...v]; for (let k = 0; k < 5; k++) v[k] = .5 * q[k] + .25 * (q[Math.abs(k - 1)] + q[Math.min(4, k + 1)]); } for (const [i, up, f, q] of W) { const j = q | 0, t = q - j, D = up ? du : dl, v = (D[j] + (D[j + 1] - D[j]) * t) * f; cur[3 * i + 1] += up ? -v : v; }
+    out.lip = a[0] - du[0]; out.curve = (a[3] - du[3] - out.lip) / (at[3] * at[3]); out.gap = (out.lip - b[0] - dl[0]) / mm; return out; } };
+}
+// the biting edge of the upper front teeth as one calm curve instead of a saw: done once, on the head at rest
+export function even(M, rest, u = 1) { const mm = .001 * u, bins = 23, e = new Float32Array(bins).fill(9); for (const i of M.T) { const b = Math.round(rest[3 * i] / mm / 2.4) + 11; if (b >= 0 && b < bins) e[b] = Math.min(e[b], rest[3 * i + 1]); } const y0 = (e[10] + e[11] + e[12]) / 3, y2 = (e[8] + e[14]) / 2; if (!(y0 < 9 && y2 < 9)) return 0; const c = Math.max(0, y2 - y0) / (3 * 2.4 * mm) ** 2; let n = 0; for (const i of M.T) { const x = rest[3 * i], q = x / mm / 2.4 + 11, b = Math.floor(q), t = q - b; if (b < 1 || b > bins - 3) continue; const E = e[b] + (e[b + 1] - e[b]) * t; if (E > 8) continue; const d = y0 + c * x * x + .09 * Math.max(0, Math.abs(x) - 7 * mm) - E, k = ss(6 * mm, 1.4 * mm, rest[3 * i + 1] - E) * .96 * ss(26 * mm, 21 * mm, Math.abs(x)); if (k > 0) { rest[3 * i + 1] += d * k; n++; } } return n; }

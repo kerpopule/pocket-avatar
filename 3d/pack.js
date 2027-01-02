@@ -1,0 +1,6 @@
+export async function unpack(url, jobs, n = 0) {
+  const r = await fetch(url); if (!r.ok) throw new Error(url); const b = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); if (n) { const s = b.width, w = Math.min(s, n); jobs = [[[0, 1, 2].map(i => [0, i * s, s, s]), w, w]]; }
+  const out = jobs.map(([panes, w, h]) => { const c = typeof document === 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d', { willReadFrequently: true }), o = new Uint8Array(w * h * 4); g.imageSmoothingQuality = 'high'; if (panes.length < 4) o.fill(255);
+    panes.forEach((q, k) => { g.drawImage(b, ...q, 0, 0, w, h); const d = new Uint32Array(g.getImageData(0, 0, w, h).data.buffer); for (let y = 0; y < h; y++) for (let x = 0, i = y * w, j = (h - 1 - y) * w * 4 + k; x < w; x++, i++, j += 4) o[j] = d[i] & 255; }); return { o, w, h }; }); b.close(); return out;
+}
+if (typeof document === 'undefined' && typeof postMessage === 'function') onmessage = async ({ data: [id, ...a] }) => { try { const out = await unpack(...a); postMessage([id, out], out.map(x => x.o.buffer)); } catch (e) { postMessage([id, null, String(e?.message || e)]); } };

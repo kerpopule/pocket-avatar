@@ -1,0 +1,45 @@
+import { qm, qi, qr, sub, mul, len, dot } from './rig.js';
+const D = 180 / Math.PI, clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), TWO = ['eyeBlink', 'eyeWide', 'eyeSquint', 'eyeLookDown', 'eyeLookUp', 'eyeLookOut', 'eyeLookIn', 'browDown', 'browOuterUp', 'noseSneer', 'jaw', 'mouth', 'mouthSmile', 'mouthFrown', 'mouthStretch', 'mouthDimple', 'mouthPress', 'mouthLowerDown', 'mouthUpperUp', 'cheekSquint'];
+const ONE = ['browInnerUp', 'jawOpen', 'jawForward', 'mouthClose', 'mouthFunnel', 'mouthPucker', 'mouthRollLower', 'mouthRollUpper', 'mouthShrugLower', 'mouthShrugUpper', 'cheekPuff', 'tongueOut'];
+export const SHAPES = [...ONE, ...TWO.flatMap(n => [n + 'Left', n + 'Right'])];
+const SMILE = { mouthSmile: .9, cheekSquint: .5 }, SAD = { mouthFrown: .8, browInnerUp: .9 }, ANGRY = { browDown: 1, noseSneer: .6, mouthPress: .4 }, WOW = { browInnerUp: 1, browOuterUp: 1, eyeWide: 1, jawOpen: .45 }, AA = { jawOpen: .7 }, IH = { jawOpen: .2, mouthStretch: .45, mouthUpperUp: .25 }, OU = { jawOpen: .18, mouthPucker: .8 }, EE = { jawOpen: .35, mouthStretch: .35, mouthSmile: .2 }, OH = { jawOpen: .45, mouthFunnel: .7 };
+const ALSO = {
+  blink: { eyeBlink: 1 }, browsdown: { browDown: 1 }, browsin: { browDown: .5 }, browsouterlower: { browDown: .4 }, browsup: { browOuterUp: 1, browInnerUp: .5 }, eyeswide: { eyeWide: 1 }, squint: { eyeSquint: 1 }, frown: { mouthFrown: 1 }, smile: { mouthSmile: 1 }, jawdown: { jawOpen: 1 }, jawforeward: { jawForward: 1 }, jawrotatey: { jaw: .7 }, mouthopen: { jawOpen: .9 }, lowerlipdown: { mouthLowerDown: 1 }, lowerlipin: { mouthRollLower: 1 }, lowerlipout: { mouthShrugLower: .8 }, upperlipin: { mouthRollUpper: 1 }, upperlipout: { mouthShrugUpper: .8 }, upperlipup: { mouthUpperUp: 1 }, midmouth: { mouth: 1 }, mouthup: { mouthShrugUpper: .5, mouthShrugLower: .4 }, mouthdown: { mouthFrown: .5 }, mouthnarrow: { mouthPucker: .5 }, mouthwhistlenarrowadjust: { mouthFunnel: .5 }, nosescrunch: { noseSneer: 1 },
+  aa: AA, ih: IH, ou: OU, ee: EE, oh: OH, a: AA, i: IH, u: OU, e: EE, o: OH, happy: SMILE, joy: SMILE, angry: ANGRY, anger: ANGRY, sad: SAD, sorrow: SAD, surprised: WOW, surprise: WOW, relaxed: { mouthSmile: .45, eyeSquint: .3 }, fun: { mouthSmile: .6, eyeSquint: .4 }, lookup: { eyeLookUp: 1 }, lookdown: { eyeLookDown: 1 },
+  visemepp: { mouthClose: .1, mouthPress: .6 }, visemeff: { mouthRollLower: .6, jawOpen: .08 }, visemeth: { jawOpen: .15, tongueOut: .25 }, visemedd: { jawOpen: .15, mouthUpperUp: .2 }, visemekk: { jawOpen: .2 }, visemech: { mouthFunnel: .5, jawOpen: .1 }, visemess: { mouthStretch: .4, jawOpen: .05 }, visemenn: { jawOpen: .12 }, visemerr: { mouthFunnel: .35, jawOpen: .12 }, visemeaa: AA, visemee: EE, visemei: IH, visemeih: IH, visemeo: OH, visemeoh: OH, visemeu: OU, visemeou: OU,
+  browraiseinner: { browInnerUp: 1 }, browraiseouter: { browOuterUp: 1 }, browdrop: { browDown: 1 }, vopen: { jawOpen: .8 }, vexplosive: { mouthPress: .7 }, vdentallip: { mouthRollLower: .7 }, vtighto: { mouthPucker: .9 }, vtight: { mouthFunnel: .4 }, vwide: { mouthStretch: .7 }, vaffricate: { mouthFunnel: .6 }, vlipopen: { mouthLowerDown: .4, mouthUpperUp: .3 },
+  openmouth: { jawOpen: .9 }, eyesclosed: { eyeBlink: 1 }, eyeclosed: { eyeBlink: 1 }, eyeclose: { eyeBlink: 1 }, eyesblink: { eyeBlink: 1 }, browup: { browOuterUp: 1, browInnerUp: .5 }, eyebrowup: { browOuterUp: 1, browInnerUp: .5 }, eyebrowsup: { browOuterUp: 1, browInnerUp: .5 }, eyebrowdown: { browDown: 1 }, eyebrowsdown: { browDown: 1 }, pucker: { mouthPucker: 1 }, kiss: { mouthPucker: 1 }, sneer: { noseSneer: 1 },
+};
+function plain(name) {
+  let side = ''; const w = name.replace(/^.*[.|:/]/, '').replace(/([a-z])([A-Z])/g, '$1 $2').split(/[^A-Za-z]+/).filter(Boolean).map(x => x.toLowerCase()).filter(x => { if (/^(l|left)$/.test(x)) { side = 'Left'; return false; } if (/^(r|right)$/.test(x)) { side = 'Right'; return false; } return true; }); if (w.length > 1 && /^(blendshapes?|bs|shape|morph|face|facial|exp|expression|vrc|mesh|fcl|mth)$/.test(w[0])) w.shift(); return [w.join(''), side];
+}
+const OURS = new Map([...ONE, ...TWO].map(n => [n.toLowerCase(), n])), both = new Set(TWO), VOWEL = /^[aeiou]$/;
+function meaning([k, side], vowels) {
+  if (k === 'look' && side) { const o = side === 'Left' ? 'Right' : 'Left'; return { ['eyeLookOut' + side]: 1, ['eyeLookIn' + o]: 1 }; } if (VOWEL.test(k) && !vowels) return null; const n = OURS.get(k), m = n ? { [n]: 1 } : ALSO[k]; if (!m) return null; const o = {};
+  for (const s in m) { if (!both.has(s)) { o[s] = m[s] * (side && !n && /^(brows|mouthnarrow)/.test(k) ? .5 : 1); continue; } if (side) o[s + side] = m[s]; else if (s !== 'jaw' && s !== 'mouth') { o[s + 'Left'] = m[s]; o[s + 'Right'] = m[s]; } } return Object.keys(o).length ? o : null;
+}
+export function facesOf(names) {
+  const P = names.map(plain), vowels = P.filter(p => VOWEL.test(p[0])).length > 2, M = new Map(), odd = []; names.forEach((n, i) => { const m = meaning(P[i], vowels); if (m) M.set(n, m); else if (!/^(neutral|basis|visemesil|base|default)$/.test(P[i][0])) odd.push(n); });
+  return { known: M.size, odd, mix: w => { const o = {}; for (const n in w) { const m = M.get(n), x = w[n]; if (m && x) for (const s in m) o[s] = (o[s] || 0) + m[s] * x; } for (const s in o) o[s] = clamp(o[s]); return o; } };
+}
+
+const PART = [['jaw', /jaw$/], ['eye', /^eyes?$|^eye(ball|bone)$/], ['lid', /^(eyelid|lid|eyeblink|blink)(upper|top|up)$|^(upper|top)(eye)?lid$/], ['corner', /^(mouth|lips?)corner$/], ['inner', /^(inner(eye)?brow|(eye)?brow(inner|in))$/], ['outer', /^(outer(eye)?brow|(eye)?brow(outer|out))$/]];
+export function faceBones(m, map) {
+  const o = {}, under = i => { for (; i >= 0; i = m.parent[i]) if (i === map.head) return true; return false; }; m.names.forEach((n, i) => { if (i === map.head || !under(i)) return; let [k, s] = plain(n.replace(/^bip\d+/i, '').replace(/([ _])([LRM])(?=[A-Z][a-z])/g, '$1$2 ').replace(/(top|upper|inner|outer|corner|blink|lid|brow)(?=[A-Z])/gi, '$1 ')); k = k.replace(/^m(?=jaw)/, ''); for (const [p, re] of PART) if (re.test(k) && (p === 'jaw' || s)) o[p === 'jaw' ? p : p + s] ??= i; }); return Object.keys(o).length ? o : null;
+}
+export function measured(F, parts) {
+  const n = F.length, out = {}, at = (L, u) => { const s = [...L].sort((a, b) => a - b); return s[Math.round(u * (s.length - 1))]; }, turn = p => { const a0 = qi(F[0][p].q), h0 = F[0].head.q, r = F.map(f => { const z = qr(qm(qm(qi(f.head.q), qm(f[p].q, a0)), h0), [0, 0, 1]); return [Math.atan2(-z[1], Math.hypot(z[0], z[2])) * D, Math.atan2(z[0], z[2]) * D]; }); return [r.map(x => x[0]), r.map(x => x[1])]; }, spot = (p, e) => F.map(f => qr(qi(f.head.q), sub(f[p].t, f.head.t))[e]), put = (s, L) => { if (L.some(x => x > .03)) out[s] = L.map(x => clamp(x)); };
+  if (parts.jaw !== undefined) { const [p, y] = turn('jaw'), low = at(p, .05), mid = at(y, .5); put('jawOpen', p.map(x => (x - low - .4) / 20)); put('jawLeft', y.map(x => (x - mid - 1) / 12)); put('jawRight', y.map(x => (mid - x - 1) / 12)); }
+  let wide = 0; if (parts.eyeLeft !== undefined && parts.eyeRight !== undefined) wide = len(sub(F[0].eyeLeft.t, F[0].eyeRight.t));
+  for (const S of ['Left', 'Right']) {
+    if (parts['eye' + S] !== undefined) { const [p, y] = turn('eye' + S), a = at(p, .5), b = at(y, .5), g = S === 'Left' ? 1 : -1; put('eyeLookDown' + S, p.map(x => (x - a) / 22)); put('eyeLookUp' + S, p.map(x => (a - x) / 22)); put('eyeLookOut' + S, y.map(x => (x - b) * g / 26)); put('eyeLookIn' + S, y.map(x => (b - x) * g / 26)); }
+    if (!(wide > 0)) continue; const rise = p => spot(p, 1).map(x => x / wide);
+    if (parts['lid' + S] !== undefined) { const y = rise('lid' + S), a = at(y, .8), t = turn('lid' + S)[0], b = at(t, .2); put('eyeBlink' + S, y.map((x, i) => Math.max((a - x) / .15, (t[i] - b) / 35))); }
+    if (parts['corner' + S] !== undefined) { const y = rise('corner' + S), a = at(y, .5); put('mouthSmile' + S, y.map(x => (x - a) / .13)); put('mouthFrown' + S, y.map(x => (a - x) / .1)); }
+    if (parts['outer' + S] !== undefined) { const y = rise('outer' + S), a = at(y, .5); put('browOuterUp' + S, y.map(x => (x - a) / .12)); }
+    if (parts['inner' + S] !== undefined) { const y = rise('inner' + S), a = at(y, .5); put('browDown' + S, y.map(x => (a - x) / .1)); const up = y.map(x => clamp((x - a) / .12) / 2); if (up.some(x => x > .03)) out.browInnerUp = up.map((x, i) => clamp(x + (out.browInnerUp?.[i] || 0))); }
+  }
+  return out;
+}
+export function pack(o, n) { const names = SHAPES.filter(s => o[s]?.some(x => x > .02)); if (!names.length) return null; const v = new Float32Array(n * names.length); names.forEach((s, k) => o[s].forEach((x, i) => v[i * names.length + k] = clamp(x))); return { names, v }; }
+export function faceAt(c, time) { const f = c?.face; if (!f) return null; const k = f.names.length, n = f.v.length / k, u = (c.loop ? ((time / c.dur) % 1 + 1) % 1 : clamp(time / c.dur)) * (n - 1), i = Math.min(n - 2, Math.floor(u)), t = u - i, o = {}; f.names.forEach((s, e) => o[s] = f.v[i * k + e] * (1 - t) + f.v[(i + 1) * k + e] * t); return o; }

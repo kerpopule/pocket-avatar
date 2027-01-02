@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Yourself in 3D, from one photo</title>
+    <link rel="stylesheet" href="look.css" />
+    <style>
+      iframe {
+        width: 100%;
+        height: 60vh;
+        border: 0;
+        border-radius: 28px;
+      }
+      p {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Yourself in 3D, from one photo</h1>
+    <!-- Fetch its files once: npm run assets:3d -->
+    <iframe id="solid" src="/3d/?in" title="The avatar in 3D"></iframe>
+    <p id="news" role="status">One moment…</p>
+    <p>
+      <input id="photo" type="file" accept="image/*" aria-label="Your photo, from the front" />
+      <select id="body" aria-label="Which body"><option value="female">Woman</option><option value="male">Man</option></select>
+      <select id="size" aria-label="How much of them">
+        <option value="bust">Headshot</option><option value="half">Half body</option><option value="full">Full body</option>
+      </select>
+    </p>
+    <p>Let it say a recording: <input id="sound" type="file" accept="audio/*" disabled /></p>
+    <p><input id="wish" placeholder="Tell it what to do: dance, wave, sit down" /></p>
+    <div id="look"></div>
+    <script type="module">
+      const $ = id => document.getElementById(id),
+        say = t => ($('news').textContent = t);
+      while (!$('solid').contentWindow.solid) await new Promise(r => setTimeout(r, 100));
+      const solid = $('solid').contentWindow.solid;
+      await solid.ready;
+      say('Choose the body, then a photo.');
+      $('photo').onchange = async () => {
+        try {
+          await solid.make($('photo').files[0], { sex: $('body').value, size: $('size').value, step: (what, part) => say(`${what}, ${Math.round(part * 100)}%`) });
+          say('There you are.');
+          solid.panel($('look')); // hair, facial hair, clothes, body
+          $('sound').disabled = false;
+        } catch (e) {
+          say(e.message);
+        }
+      };
+      $('size').onchange = () => solid.size($('size').value);
+      $('wish').onchange = async () => say((await solid.tell($('wish').value)) ? '' : 'It does not know that one.');
+      // The lips and the face follow any sound: 24000 numbers a second, in pieces if you like (an answer that is still being made).
+      $('sound').onchange = async () => {
+        const ctx = new AudioContext({ sampleRate: 24000 }),
+          sound = await ctx.decodeAudioData(await $('sound').files[0].arrayBuffer());
+        solid.live.go(at => {
+          // `at` is the moment the face begins, in milliseconds since 1970: start the sound then
+          const s = new AudioBufferSourceNode(ctx, { buffer: sound });
+          s.connect(ctx.destination);
+          s.start(ctx.currentTime + Math.max(0, at - performance.timeOrigin - performance.now()) / 1000);
+        });
+        solid.live.speech(sound.getChannelData(0).slice());
+        solid.live.over();
+      };
+    </script>
+  </body>
+</html>

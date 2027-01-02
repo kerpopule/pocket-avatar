@@ -1,0 +1,16 @@
+Crayon Humans
+Copyright 2026 Crayon
+
+Made with Crayon Humans by Crayon
+
+The code is licensed under the Apache License, Version 2.0 (LICENSE).
+The Blender add-on (addons/blender/, also packed in site/addons.json) is licensed under GPL-3.0-or-later
+(licenses/GPL-3.0.txt).
+The art made for this project, and characters made with it, are licensed under
+Creative Commons Attribution 4.0 International (licenses/CC-BY-4.0.txt).
+
+This project includes work by other people under their own licences: MakeHuman,
+MPFB, humanforge, Mesh2Motion, the CMU Graphics Lab Motion Capture Database,
+Microsoft Rocketbox, HOLD by RAI Institute and Boston Dynamics, Poly Haven,
+ambientCG, meshoptimizer, fflate, three.js, MediaPipe, Phosphor Icons and Geist.
+CREDITS.md lists each part with its notice.

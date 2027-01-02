@@ -1,6 +1,6 @@
 {
   "name": "pocket-avatar",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "description": "Bring any face to life in the browser: a talking, listening avatar from one photo. No server, no upload.",
   "license": "Apache-2.0",
   "author": "Steve Darlow (https://darlow.me)",
@@ -16,6 +16,7 @@
     "build": "vite build",
     "build:app": "vite build --config vite.app.config.ts",
     "assets": "node scripts/assets.mjs",
+    "assets:3d": "node scripts/solid.mjs",
     "check": "tsc --noEmit"
   },
   "dependencies": {
