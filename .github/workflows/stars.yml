@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: node scripts/stars.mjs drawn
         env: { GITHUB_TOKEN: '${{ github.token }}' }
       - name: Put it on the branch, as its only commit
